@@ -11,8 +11,8 @@ async def test_chat():
         await ws.send(
             json.dumps({
                 "type": "user_message",
-                "message": "What is the best pH for my level?",
-                "model": "potato"
+                "message": "What's the best pH level for my soil?",
+                "model": "Gemma 2"
             })
         )
 
