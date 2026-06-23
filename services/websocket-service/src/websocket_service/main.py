@@ -1,7 +1,7 @@
 import uuid
 from fastapi import FastAPI, WebSocket, WebSocketDisconnect
-from backend.llm import get_model_response, MODELS, DEFAULT_MODEL
-from backend.schemas import (
+from websocket_service.llm import get_model_response, MODELS, DEFAULT_MODEL
+from websocket_service.schemas import (
     ModelInput,
     ChatMessage,
     IncomingChatMessage,
@@ -11,8 +11,10 @@ from backend.schemas import (
     ErrorEvent,
 )
 from pydantic import ValidationError
+from websocket_service.api.health import router as health_router
 
-app = FastAPI()
+app = FastAPI(title="Extension Bot Websocket Service")
+app.include_router(health_router)
 
 # /model endpoint
 @app.get("/models")

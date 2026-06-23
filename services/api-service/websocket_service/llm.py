@@ -1,8 +1,8 @@
 import torch
 import time
 from transformers import AutoTokenizer, AutoModelForCausalLM
-from backend.schemas import ModelInput, ModelOutput, ChatMessage
-from backend.adapters import CausalLMAdapter
+from websocket_service.schemas import ModelInput, ModelOutput, ChatMessage
+from websocket_service.adapters import CausalLMAdapter
 
 MODELS = {
     "llama-3.2-1b-instruct": {
