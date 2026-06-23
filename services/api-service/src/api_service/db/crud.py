@@ -1,0 +1,98 @@
+from typing import Optional
+
+from sqlmodel import Session, select
+
+from api_service.db.models import User, ChatSession, Message
+
+
+def create_user(session: Session, username: str) -> User:
+    user = User(username=username)
+    session.add(user)
+    session.commit()
+    session.refresh(user)
+    return user
+
+
+def create_chat_session(
+    session: Session,
+    user_id: int,
+    selected_model: str,
+    title: str = "New Chat",
+) -> ChatSession:
+    chat = ChatSession(
+        user_id=user_id,
+        selected_model=selected_model,
+        title=title,
+    )
+    session.add(chat)
+    session.commit()
+    session.refresh(chat)
+    return chat
+
+
+def get_next_sequence_number(session: Session, chat_id: int) -> int:
+    statement = (
+        select(Message)
+        .where(Message.chat_id == chat_id)
+        .order_by(Message.sequence_number.desc())
+    )
+
+    last_message = session.exec(statement).first()
+
+    if last_message is None:
+        return 1
+
+    return last_message.sequence_number + 1
+
+
+def create_message(
+    session: Session,
+    chat_id: int,
+    role: str,
+    content: str,
+    model_key: Optional[str] = None,
+    request_id: Optional[str] = None,
+    status: str = "complete",
+    input_tokens: Optional[int] = None,
+    output_tokens: Optional[int] = None,
+    latency_ms: Optional[float] = None,
+) -> Message:
+    sequence_number = get_next_sequence_number(session, chat_id)
+
+    message = Message(
+        chat_id=chat_id,
+        sequence_number=sequence_number,
+        role=role,
+        content=content,
+        model_key=model_key,
+        request_id=request_id,
+        status=status,
+        input_tokens=input_tokens,
+        output_tokens=output_tokens,
+        latency_ms=latency_ms,
+    )
+
+    session.add(message)
+    session.commit()
+    session.refresh(message)
+    return message
+
+
+def get_messages(
+    session: Session,
+    chat_id: int,
+    limit: int = 50,
+    before_sequence: Optional[int] = None,
+    after_sequence: Optional[int] = None,
+) -> list[Message]:
+    statement = select(Message).where(Message.chat_id == chat_id)
+
+    if before_sequence is not None:
+        statement = statement.where(Message.sequence_number < before_sequence)
+
+    if after_sequence is not None:
+        statement = statement.where(Message.sequence_number > after_sequence)
+
+    statement = statement.order_by(Message.sequence_number.asc()).limit(limit)
+
+    return list(session.exec(statement).all())
