@@ -96,3 +96,22 @@ def get_messages(
     statement = statement.order_by(Message.sequence_number.asc()).limit(limit)
 
     return list(session.exec(statement).all())
+
+def get_user(session: Session, user_id: int) -> User | None:
+    statement = select(User).where(User.id == user_id)
+    return session.exec(statement).first()
+
+
+def get_chat_session(session: Session, chat_id: int) -> ChatSession | None:
+    statement = select(ChatSession).where(ChatSession.id == chat_id)
+    return session.exec(statement).first()
+
+
+def get_user_chat_sessions(session: Session, user_id: int) -> list[ChatSession]:
+    statement = (
+        select(ChatSession)
+        .where(ChatSession.user_id == user_id)
+        .order_by(ChatSession.updated_at.desc())
+    )
+
+    return list(session.exec(statement).all())

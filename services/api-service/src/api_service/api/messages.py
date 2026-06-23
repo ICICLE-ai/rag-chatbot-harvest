@@ -4,7 +4,7 @@ from fastapi import APIRouter, Depends, HTTPException
 from sqlmodel import Session
 
 from api_service.db.database import get_session
-from api_service.db.crud import create_message, get_messages
+from api_service.db.crud import create_message, get_messages, get_chat_session
 from api_service.schemas import MessageCreate, MessageRead
 
 
@@ -17,6 +17,14 @@ def create_message_route(
     payload: MessageCreate,
     session: Session = Depends(get_session),
 ):
+    chat = get_chat_session(session, chat_id)
+
+    if chat is None:
+        raise HTTPException(
+            status_code=404,
+            detail="Chat session not found.",
+        )
+        
     return create_message(
         session=session,
         chat_id=chat_id,
@@ -39,6 +47,15 @@ def get_messages_route(
     after_sequence: Optional[int] = None,
     session: Session = Depends(get_session),
 ):
+    
+    chat = get_chat_session(session, chat_id)
+
+    if chat is None:
+        raise HTTPException(
+            status_code=404,
+            detail="Chat session not found.",
+        )
+        
     if before_sequence is not None and after_sequence is not None:
         raise HTTPException(
             status_code=400,
