@@ -5,19 +5,26 @@ import json
 async def test_chat():
 
     async with websockets.connect(
-        "ws://127.0.0.1:8000/ws/chat"
+        "ws://127.0.0.1:8000/ws/chat",
+        open_timeout=60,
+        ping_interval=None
     ) as ws:
 
-        await ws.send(
-            json.dumps({
-                "type": "user_message",
-                "message": "What's the best pH level for my soil?",
-                "model": "Gemma 2"
-            })
-        )
+        await ws.send(json.dumps({
+            "request_id": "test-001",
+            "model_key": "gemma-3-4b",
+            "message": "Hello?",
+            "max_new_tokens": 40,
+            "temperature": 0.7
+        }))
 
-        response = await ws.recv()
+        while True:
+            response = await ws.recv()
+            data = json.loads(response)
 
-        print(response)
+            print(json.dumps(data, indent=2))
+
+            if data.get("type") == "bot_response":
+                break
 
 asyncio.run(test_chat())
