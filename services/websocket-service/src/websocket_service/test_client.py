@@ -15,7 +15,7 @@ async def test_chat():
             "request_id": "test-001",
             "chat_id": 6,
             "model_key": "qwen-2.5-1.5b",
-            "message": "What is the best pH for soil in Ohio?",
+            "message": "Why are my leaves so dry because of the Ohio weather?",
             "max_new_tokens": 40,
             "temperature": 0.7
         }))
