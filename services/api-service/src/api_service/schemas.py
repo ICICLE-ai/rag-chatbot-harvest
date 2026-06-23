@@ -73,3 +73,12 @@ class UserPreferenceRead(BaseModel):
     language: str
     created_at: datetime
     updated_at: datetime
+
+class ChatUsageRead(BaseModel):
+    chat_id: int
+    message_count: int
+    assistant_message_count: int
+    input_tokens: int
+    output_tokens: int
+    total_tokens: int
+    average_latency_ms: Optional[float] = None

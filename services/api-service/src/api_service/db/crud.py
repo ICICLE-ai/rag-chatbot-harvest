@@ -176,3 +176,39 @@ def update_user_preference(
     session.commit()
     session.refresh(preference)
     return preference
+
+def get_chat_usage_summary(session: Session, chat_id: int) -> dict:
+    statement = (
+        select(Message)
+        .where(Message.chat_id == chat_id)
+        .order_by(Message.sequence_number.asc())
+    )
+
+    messages = list(session.exec(statement).all())
+
+    input_tokens = sum(message.input_tokens or 0 for message in messages)
+    output_tokens = sum(message.output_tokens or 0 for message in messages)
+
+    latencies = [
+        message.latency_ms
+        for message in messages
+        if message.latency_ms is not None
+    ]
+
+    average_latency_ms = None
+    if latencies:
+        average_latency_ms = sum(latencies) / len(latencies)
+
+    assistant_message_count = sum(
+        1 for message in messages if message.role == "assistant"
+    )
+
+    return {
+        "chat_id": chat_id,
+        "message_count": len(messages),
+        "assistant_message_count": assistant_message_count,
+        "input_tokens": input_tokens,
+        "output_tokens": output_tokens,
+        "total_tokens": input_tokens + output_tokens,
+        "average_latency_ms": average_latency_ms,
+    }
