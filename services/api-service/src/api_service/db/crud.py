@@ -2,7 +2,8 @@ from typing import Optional
 
 from sqlmodel import Session, select
 
-from api_service.db.models import User, ChatSession, Message
+from api_service.db.models import User, ChatSession, Message, UserPreference
+from datetime import timezone, datetime
 
 
 def create_user(session: Session, username: str) -> User:
@@ -115,3 +116,63 @@ def get_user_chat_sessions(session: Session, user_id: int) -> list[ChatSession]:
     )
 
     return list(session.exec(statement).all())
+
+def get_user_preference(
+    session: Session,
+    user_id: int,
+) -> UserPreference | None:
+    statement = select(UserPreference).where(UserPreference.user_id == user_id)
+    return session.exec(statement).first()
+
+
+def create_user_preference(
+    session: Session,
+    user_id: int,
+) -> UserPreference:
+    preference = UserPreference(user_id=user_id)
+
+    session.add(preference)
+    session.commit()
+    session.refresh(preference)
+    return preference
+
+
+def update_user_preference(
+    session: Session,
+    user_id: int,
+    theme: str | None = None,
+    font_size: str | None = None,
+    high_contrast: bool | None = None,
+    reduced_motion: bool | None = None,
+    screen_reader_mode: bool | None = None,
+    language: str | None = None,
+) -> UserPreference:
+    preference = get_user_preference(session, user_id)
+
+    if preference is None:
+        preference = create_user_preference(session, user_id)
+
+    if theme is not None:
+        preference.theme = theme
+
+    if font_size is not None:
+        preference.font_size = font_size
+
+    if high_contrast is not None:
+        preference.high_contrast = high_contrast
+
+    if reduced_motion is not None:
+        preference.reduced_motion = reduced_motion
+
+    if screen_reader_mode is not None:
+        preference.screen_reader_mode = screen_reader_mode
+
+    if language is not None:
+        preference.language = language
+
+    preference.updated_at = datetime.now(timezone.utc)
+
+    session.add(preference)
+    session.commit()
+    session.refresh(preference)
+    return preference

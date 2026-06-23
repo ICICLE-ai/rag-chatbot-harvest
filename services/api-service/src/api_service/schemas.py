@@ -52,3 +52,24 @@ class MessageRead(BaseModel):
     output_tokens: Optional[int] = None
     latency_ms: Optional[float] = None
     created_at: datetime   
+
+class UserPreferenceUpdate(BaseModel):
+    theme: Optional[Literal["light", "dark", "system"]] = None
+    font_size: Optional[Literal["small", "medium", "large"]] = None
+    high_contrast: Optional[bool] = None
+    reduced_motion: Optional[bool] = None
+    screen_reader_mode: Optional[bool] = None
+    language: Optional[str] = None
+
+
+class UserPreferenceRead(BaseModel):
+    id: int
+    user_id: int
+    theme: str
+    font_size: str
+    high_contrast: bool
+    reduced_motion: bool
+    screen_reader_mode: bool
+    language: str
+    created_at: datetime
+    updated_at: datetime
