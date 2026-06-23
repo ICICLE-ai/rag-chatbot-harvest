@@ -3,20 +3,20 @@ from sqlmodel import Session
 
 from api_service.db.database import get_session
 from api_service.db.crud import create_chat_session
+from api_service.schemas import ChatSessionCreate, ChatSessionRead
+
 
 router = APIRouter(prefix="/chats", tags=["chats"])
 
 
-@router.post("")
+@router.post("", response_model=ChatSessionRead)
 def create_chat_route(
-    user_id: int,
-    selected_model: str = "qwen-2.5-1.5b",
-    title: str = "New Chat",
+    payload: ChatSessionCreate,
     session: Session = Depends(get_session),
 ):
     return create_chat_session(
         session=session,
-        user_id=user_id,
-        selected_model=selected_model,
-        title=title,
+        user_id=payload.user_id,
+        selected_model=payload.selected_model,
+        title=payload.title,
     )
