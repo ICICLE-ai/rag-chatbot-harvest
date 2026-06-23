@@ -4,6 +4,7 @@ from pydantic import BaseModel, Field
 class IncomingChatMessage(BaseModel):
     type: Literal["user_message"] = "user_message"
     request_id: str
+    chat_id: Optional[int] = None
     message: str
     model_key: str
     max_new_tokens: int = 40
@@ -34,6 +35,9 @@ class BotResponseEvent(BaseModel):
     output_tokens: int
     latency_ms: float
     error: Optional[str] = None
+    chat_id: Optional[int] = None
+    user_message_id: Optional[int] = None
+    assistant_message_id: Optional[int] = None
 
 
 class ErrorEvent(BaseModel):
@@ -44,6 +48,7 @@ class ErrorEvent(BaseModel):
     model_key: Optional[str] = None
     latency_ms: Optional[float] = None
     error: Optional[str] = None
+    chat_id: Optional[int] = None
 
 class ChatMessage(BaseModel):
     role: Literal["system", "user", "assistant"]

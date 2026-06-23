@@ -1,6 +1,7 @@
 import uuid
 from fastapi import FastAPI, WebSocket, WebSocketDisconnect
 from websocket_service.llm import get_model_response, MODELS, DEFAULT_MODEL
+
 from websocket_service.schemas import (
     ModelInput,
     ChatMessage,
@@ -12,6 +13,9 @@ from websocket_service.schemas import (
 )
 from pydantic import ValidationError
 from websocket_service.api.health import router as health_router
+
+from httpx import HTTPStatusError
+from websocket_service.api_client import save_chat_message
 
 app = FastAPI(title="Extension Bot Websocket Service")
 app.include_router(health_router)
@@ -45,6 +49,7 @@ async def chat_websocket(websocket: WebSocket):
             
             try:
                 incoming = IncomingChatMessage(**data)
+                chat_id = incoming.chat_id
                 request_id = incoming.request_id or str(uuid.uuid4())
                 model_key = incoming.model_key or DEFAULT_MODEL
                 
@@ -61,7 +66,29 @@ async def chat_websocket(websocket: WebSocket):
                     await websocket.send_json(
                         event.model_dump())
                     continue
-            
+                
+                user_message_record = None
+
+                if chat_id is not None:
+                    try:
+                        user_message_record = await save_chat_message(
+                            chat_id=chat_id,
+                            role="user",
+                            content=incoming.message,
+                            model_key=model_key,
+                            request_id=request_id,
+                        )
+                    except HTTPStatusError as e:
+                        event = ErrorEvent(
+                            request_id=request_id,
+                            message="Failed to save user message.",
+                            model_key=model_key,
+                            chat_id=chat_id,
+                            error=f"API service returned {e.response.status_code}: {e.response.text}",
+                        )
+                        await websocket.send_json(event.model_dump())
+                        continue
+    
                 ack_event = ServerAckEvent(
                     request_id=request_id,
                     message="Message received."
@@ -103,17 +130,46 @@ async def chat_websocket(websocket: WebSocket):
                 model_output = await get_model_response(model_input)
                 
                 if model_output.status == "success":
-                    await websocket.send_json({
-                        "type": "bot_response",
-                        "request_id": request_id,
-                        "status": model_output.status,
-                        "message": model_output.text,
-                        "model_key": model_output.model_key,
-                        "input_tokens": model_output.input_tokens,
-                        "output_tokens": model_output.output_tokens,
-                        "latency_ms": model_output.latency_ms,
-                        "error": model_output.error,
-                    })
+                    assistant_message_record = None
+                    if chat_id is not None:
+                        try:
+                            assistant_message_record = await save_chat_message(
+                                chat_id=chat_id,
+                                role="assistant",
+                                content=model_output.text,
+                                model_key=model_output.model_key,
+                                request_id=request_id,
+                                input_tokens=model_output.input_tokens,
+                                output_tokens=model_output.output_tokens,
+                                latency_ms=model_output.latency_ms,
+                            )
+                        except HTTPStatusError as e:
+                            event = ErrorEvent(
+                                request_id=request_id,
+                                message="Model generated a response, but failed to save assistant message.",
+                                model_key=model_output.model_key,
+                                latency_ms=model_output.latency_ms,
+                                chat_id=chat_id,
+                                error=f"API service returned {e.response.status_code}: {e.response.text}",
+                            )
+                            await websocket.send_json(event.model_dump())
+                            continue
+                    response_event = BotResponseEvent(
+                    request_id=request_id,
+                    status="success",
+                    message=model_output.text,
+                    model_key=model_output.model_key,
+                    input_tokens=model_output.input_tokens,
+                    output_tokens=model_output.output_tokens,
+                    latency_ms=model_output.latency_ms,
+                    error=model_output.error,
+                    chat_id=chat_id,
+                    user_message_id=user_message_record["id"] if user_message_record else None,
+                    assistant_message_id=assistant_message_record["id"] if assistant_message_record else None,
+                    )
+                    
+                    await websocket.send_json(response_event.model_dump())
+                
                 else:
                     await websocket.send_json({
                         "type": "error",

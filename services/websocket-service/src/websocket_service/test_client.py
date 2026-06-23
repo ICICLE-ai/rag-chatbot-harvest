@@ -13,8 +13,9 @@ async def test_chat():
         await ws.send(json.dumps({
             "type": "user_message",
             "request_id": "test-001",
-            "model_key": "gemma-3-4b",
-            "message": "What crops grow well in Ohio?",
+            "chat_id": 6,
+            "model_key": "qwen-2.5-1.5b",
+            "message": "What is the best pH for soil in Ohio?",
             "max_new_tokens": 40,
             "temperature": 0.7
         }))
