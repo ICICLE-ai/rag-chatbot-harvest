@@ -4,7 +4,30 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
-## [2026.06.22]
+## [2026.06.23] (Amrithaa)
+
+### Added
+
+* Added Pydantic schemas for incoming WebSocket chat messages.
+* Added Pydantic schemas for outgoing WebSocket events, including `server_ack`, `state`, `bot_response`, and `error`.
+* Added a standardized WebSocket message protocol for chat requests and backend responses.
+* Added `server_ack` responses to confirm when a client message is received.
+* Added structured error responses for invalid WebSocket request formats and unexpected backend errors.
+
+### Updated
+
+* Refactored `/ws/chat` to use typed WebSocket event schemas instead of scattered raw JSON dictionaries.
+* Updated WebSocket response flow to follow `server_ack -> loading_model -> thinking -> bot_response/error`.
+* Updated model input construction to use validated incoming WebSocket message data.
+* Improved backend readability by separating WebSocket protocol structure from model inference logic.
+
+### Validated
+
+* Structured WebSocket events are returned successfully through the test client.
+* WebSocket disconnect handling remains intact.
+
+
+## [2026.06.22] (Amrithaa)
 
 ### Added
 
@@ -28,23 +51,15 @@ All notable changes to this project will be documented in this file.
 * Kept Gemma disabled for now because it may require a separate adapter or loading strategy.
 * Preserved local Transformers-based inference while preparing the backend structure for future vLLM or Kubernetes-managed model serving.
 
-### Tested
+### Validated
 
-* Confirmed Qwen 2.5 1.5B works through the model-agnostic adapter pipeline.
-* Confirmed Llama 3.2 1B Instruct works through the same causal language model adapter.
-* Confirmed invalid model keys return controlled error responses instead of crashing the backend.
-* Confirmed disabled models return controlled error responses.
-* Confirmed WebSocket state flow works with `loading_model -> thinking -> bot_response/error`.
-* Qwen 2.5 1.5B first successful run completed with 22 input tokens, 40 output tokens, and 8110.38 ms latency.
-* Qwen 2.5 1.5B second run without restarting the server completed with 22 input tokens, 40 output tokens, and 4612.40 ms latency.
-* Qwen 2.5 1.5B adapter-based run completed with 17 input tokens, 40 output tokens, and 10549.71 ms latency.
-* Qwen 2.5 1.5B second adapter-based run completed with 17 input tokens, 25 output tokens, and 2720.33 ms latency.
-* Llama 3.2 1B Instruct first successful run completed with 23 input tokens, 40 output tokens, and 25966.86 ms latency.
-* Llama 3.2 1B Instruct second run without restarting the server completed with 23 input tokens, 40 output tokens, and 2559.17 ms latency.
-* Invalid model key test returned a controlled error for `fake-key`.
-* Disabled Gemma test returned a controlled error for `gemma-3-4b`.
+* Qwen 2.5 1.5B works through the model-agnostic adapter pipeline.
+* Llama 3.2 1B Instruct works through the same causal language model adapter.
+* Ivalid model keys return controlled error responses instead of crashing the backend.
+* Disabled models return controlled error responses.
+* WebSocket state flow works with `loading_model -> thinking -> bot_response/error`.
 
-## [2026.06.17]
+## [2026.06.17] (Amrithaa)
 
 ### Added
 

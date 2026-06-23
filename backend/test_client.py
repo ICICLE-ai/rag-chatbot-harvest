@@ -11,13 +11,15 @@ async def test_chat():
     ) as ws:
 
         await ws.send(json.dumps({
+            "type": "user_message",
             "request_id": "test-001",
             "model_key": "gemma-3-4b",
-            "message": "Hello?",
+            "message": "What crops grow well in Ohio?",
             "max_new_tokens": 40,
             "temperature": 0.7
         }))
-
+        
+    
         while True:
             response = await ws.recv()
             data = json.loads(response)

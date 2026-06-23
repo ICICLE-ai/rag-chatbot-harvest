@@ -1,8 +1,16 @@
 import uuid
 from fastapi import FastAPI, WebSocket, WebSocketDisconnect
-from backend.llm import get_model_response, MODELS
 from backend.llm import get_model_response, MODELS, DEFAULT_MODEL
-from backend.schemas import ModelInput, ChatMessage
+from backend.schemas import (
+    ModelInput,
+    ChatMessage,
+    IncomingChatMessage,
+    ServerAckEvent,
+    StateEvent,
+    BotResponseEvent,
+    ErrorEvent,
+)
+from pydantic import ValidationError
 
 app = FastAPI()
 
@@ -32,74 +40,108 @@ async def chat_websocket(websocket: WebSocket):
     try:
         while True:
             data = await websocket.receive_json()
-            request_id = data.get("request_id", str(uuid.uuid4()))
-            model_key = data.get("model_key", data.get("model", DEFAULT_MODEL))
-            user_message = data.get("message", "")
+            
+            try:
+                incoming = IncomingChatMessage(**data)
+                request_id = incoming.request_id or str(uuid.uuid4())
+                model_key = incoming.model_key or DEFAULT_MODEL
+                
+                print("Received model_key:", model_key)
+                print("Type of model_key:", type(model_key))
+            
+                if not incoming.message.strip():
+                    event = ErrorEvent(
+                            request_id=request_id,
+                            message="Empty user message.",
+                            model_key=model_key,
+                            error="Message cannot be empty.",)
+                    
+                    await websocket.send_json(
+                        event.model_dump())
+                    continue
+            
+                ack_event = ServerAckEvent(
+                    request_id=request_id,
+                    message="Message received."
+                )
+                await websocket.send_json(ack_event.model_dump())
+                
+                loading_event = StateEvent(
+                    request_id=request_id,
+                    state = "loading_model",
+                    message="Loading model..."
+                )
+                await websocket.send_json(loading_event.model_dump())
+                
+                model_input = ModelInput(
+                    model_key=model_key,
+                    messages=[
+                        ChatMessage(
+                            role="system",
+                            content="You are a helpful agricultural extension chatbot.",
+                        ),
+                        ChatMessage(
+                            role="user",
+                            content=incoming.message,
+                        ),
+                    ],
+                    max_new_tokens=incoming.max_new_tokens,
+                    temperature=incoming.temperature,
+                    request_id=request_id,
+                )
+                
+                thinking_event = StateEvent(
+                    request_id=request_id,
+                    state="thinking",
+                    message="Thinking...",
+                )
+                
+                await websocket.send_json(thinking_event.model_dump())
+                
+                model_output = await get_model_response(model_input)
+                
+                if model_output.status == "success":
+                    await websocket.send_json({
+                        "type": "bot_response",
+                        "request_id": request_id,
+                        "status": model_output.status,
+                        "message": model_output.text,
+                        "model_key": model_output.model_key,
+                        "input_tokens": model_output.input_tokens,
+                        "output_tokens": model_output.output_tokens,
+                        "latency_ms": model_output.latency_ms,
+                        "error": model_output.error,
+                    })
+                else:
+                    await websocket.send_json({
+                        "type": "error",
+                        "request_id": request_id,
+                        "status": model_output.status,
+                        "message": "Model generation failed.",
+                        "model_key": model_output.model_key,
+                        "latency_ms": model_output.latency_ms,
+                        "error": model_output.error,
+                    })
+            
+            except ValidationError as e:
+                request_id = data.get("request_id", str(uuid.uuid4()))
 
-            if not user_message.strip():
-                await websocket.send_json({
-                    "type": "error",
-                    "request_id": request_id,
-                    "status": "error",
-                    "message": "Empty user message.",
-                })
-                continue
-            
-            await websocket.send_json({
-                "type": "state",
-                "request_id": request_id,
-                "state":"loading_model",
-                "message": "Loading model...",
-            })
-            
-            model_input = ModelInput(
-                model_key=model_key,
-                messages=[
-                    ChatMessage(
-                        role="system",
-                        content="You are a helpful agricultural extension chatbot.",
-                    ),
-                    ChatMessage(
-                        role="user",
-                        content=user_message,
-                    ),
-                ],
-                max_new_tokens=data.get("max_new_tokens", 40),
-                temperature=data.get("temperature", 0.7),
-                request_id=request_id,
-            )
-            
-            await websocket.send_json({
-                "type": "state",
-                "request_id": request_id,
-                "state": "thinking",
-                "message": "Thinking...",
-            })
-            
-            model_output = await get_model_response(model_input)
-            
-            if model_output.status == "success":
-                await websocket.send_json({
-                    "type": "bot_response",
-                    "request_id": request_id,
-                    "status": model_output.status,
-                    "message": model_output.text,
-                    "model_key": model_output.model_key,
-                    "input_tokens": model_output.input_tokens,
-                    "output_tokens": model_output.output_tokens,
-                    "latency_ms": model_output.latency_ms,
-                    "error": model_output.error,
-                })
-            else:
-                await websocket.send_json({
-                    "type": "error",
-                    "request_id": request_id,
-                    "status": model_output.status,
-                    "message": "Model generation failed.",
-                    "model_key": model_output.model_key,
-                    "latency_ms": model_output.latency_ms,
-                    "error": model_output.error,
-                })
+                event = ErrorEvent(
+                    request_id=request_id,
+                    message="Invalid WebSocket request format.",
+                    error=str(e),
+                )
+                await websocket.send_json(event.model_dump())
+
+            except Exception as e:
+                request_id = data.get("request_id", str(uuid.uuid4()))
+
+                event = ErrorEvent(
+                    request_id=request_id,
+                    message="Unexpected backend error.",
+                    error=str(e),
+                )
+                await websocket.send_json(event.model_dump())
 
             
     except WebSocketDisconnect:
