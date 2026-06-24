@@ -1,4 +1,5 @@
 from fastapi import FastAPI
+from starlette.middleware.sessions import SessionMiddleware
 
 from api_service.api.health import router as health_router
 from api_service.api.users import router as users_router
@@ -7,13 +8,25 @@ from api_service.api.messages import router as messages_router
 from api_service.db.database import create_db_and_tables
 from api_service.api.preferences import router as preferences_router
 from api_service.api.usage import router as usage_router
+from api_service.api.auth_routes import router as auth_router
+from api_service.config import load_tapis_config, APP_SECRET
 
 app = FastAPI(title="Extension Bot API Service")
 
+app.state.tapis = load_tapis_config()
+app.state.app_secret = APP_SECRET
+
+app.add_middleware(
+    SessionMiddleware,
+    secret_key=APP_SECRET,
+    same_site="lax",
+    https_only=False,
+    max_age=14 * 24 * 3600,
+)
 
 @app.on_event("startup")
 def on_startup():
-    create_db_and_tables()
+     create_db_and_tables()
 
 
 app.include_router(health_router)
@@ -22,3 +35,4 @@ app.include_router(chats_router)
 app.include_router(messages_router)
 app.include_router(preferences_router)
 app.include_router(usage_router)
+app.include_router(auth_router)

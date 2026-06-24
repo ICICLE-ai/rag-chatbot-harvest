@@ -1,6 +1,7 @@
 import uuid
 from fastapi import FastAPI, WebSocket, WebSocketDisconnect
 from websocket_service.llm import get_model_response, MODELS, DEFAULT_MODEL
+from websocket_service.websocket_auth import verify_token
 
 from websocket_service.schemas import (
     ModelInput,
@@ -40,6 +41,16 @@ def list_models():
 
 # Runs whenever client connects 
 async def chat_websocket(websocket: WebSocket):
+    token = websocket.query_params.get("token")
+    if not token:
+        await websocket.close(code=1008, reason="No token provided")
+        return
+    try:
+        verify_token(token)
+    except ValueError as e:
+        await websocket.close(code=1008, reason=str(e))
+        return
+
     await websocket.accept() # accept connection
 
     # Get message, model, type and send response when user sends message
