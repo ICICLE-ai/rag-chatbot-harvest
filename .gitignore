@@ -25,3 +25,5 @@ TestResults.xml
 .env
 *.env
 services/*/.env
+# cache
+__pycache__
