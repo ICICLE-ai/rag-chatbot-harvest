@@ -22,6 +22,7 @@ All notable changes to this project will be documented in this file.
 * Updated the WebSocket generation flow to call the model service instead of importing the local LLM module.
 * Moved model inference responsibility into the model-service layer.
 * Updated Docker Compose to include the new model-service gateway in the backend stack.
+* Updated Docker Compose ports to avoid conflicts with local development services.
 
 ### Validated
 
