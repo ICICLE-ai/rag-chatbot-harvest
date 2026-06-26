@@ -30,3 +30,9 @@ __pycache__
 __pycache__/
 *.py[cod]
 *$py.class
+
+# Python packaging/build metadata
+*.egg-info/
+.eggs/
+build/
+dist/

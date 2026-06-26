@@ -1,5 +1,0 @@
-fastapi
-uvicorn[standard]
-pydantic
-transformers>=5.12.1
-torch>=2.12.1
