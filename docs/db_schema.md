@@ -9,7 +9,8 @@
 ### chat_sessions
 
 - id
-- user_id
+- user_id (internal database key)
+- username (external TAPIS auth)
 - title
 - selected_model
 - created_at
