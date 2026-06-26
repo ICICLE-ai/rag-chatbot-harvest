@@ -1,4 +1,3 @@
-import torch
 import time
 from transformers import AutoTokenizer, AutoModelForCausalLM
 from websocket_service.schemas import ModelInput, ModelOutput, ChatMessage

@@ -1,0 +1,13 @@
+[project]
+name = "websocket-service"
+version = "0.1.0"
+requires-python = ">=3.13"
+dependencies = [
+    "fastapi",
+    "uvicorn[standard]",
+    "httpx",
+    "pydantic",
+    "python-dotenv",
+    "transformers>=5.12.1",
+    "torch>=2.12.1",
+]
