@@ -25,5 +25,8 @@ TestResults.xml
 .env
 *.env
 services/*/.env
-# cache
+# Python cache files
 __pycache__
+__pycache__/
+*.py[cod]
+*$py.class
