@@ -1,0 +1,111 @@
+# Changelog
+
+All notable changes to this project will be documented in this file.
+
+## [Unreleased]
+
+## [2026.06.25] (Amrithaa)
+
+## Added
+
+* Removed Python cache files from Git tracking
+* Added WebSocket-side handling for messages with `chat_id = null`.
+* Added API client logic to create a new chat session through `POST /chats`.
+* Reused the returned `chat_id` when saving the user and assistant messages. New chat flows return a real `chat_id` so follow-up messages can stay under the same conversation.
+
+
+
+## Updated
+
+* Removed Python cache files from Git tracking
+
+## [2026.06.23] (Amrithaa)
+
+### Added
+
+* Added Pydantic schemas for incoming WebSocket chat messages and outgoing WebSocket events, including `server_ack`, `state`, `bot_response`, and `error`.
+* Added a standardized WebSocket message protocol with structured request validation, backend state events, and cleaner error responses.
+* Restructured the backend into separate `api-service` and `websocket-service` projects.
+* Added `/health` endpoints for both backend services.
+* Added a database schema plan under `docs`.
+* Added PostgreSQL-backed API support for users, chat sessions, messages, user UI preferences, and chat usage summaries.
+* Added request and response schemas for the API service so routes use JSON request bodies and clean Swagger response models.
+* Added read endpoints for retrieving users, user chat sessions, specific chat sessions, and chat messages.
+* Added validation for missing users/chats and conflicting pagination parameters.
+* Added user UI/UX preference support, including theme, font size, high contrast mode, reduced motion, screen reader mode, and language.
+* Added chat usage summary support using stored token and latency metadata.
+* Connected the WebSocket chat flow to the persistence API so user and assistant messages are saved through the API service.
+* Added backend run instructions for Docker PostgreSQL, DBeaver, the API service, the WebSocket service, and the WebSocket test client.
+
+### Updated
+
+* Refactored `/ws/chat` to use typed WebSocket event schemas instead of scattered raw JSON dictionaries.
+* Updated WebSocket response flow to follow `server_ack -> loading_model -> thinking -> bot_response/error`.
+* Updated model input construction to use validated incoming WebSocket message data.
+* Moved the model-agnostic WebSocket pipeline into the new `websocket-service` structure.
+* Updated the API service to own database persistence, CRUD endpoints, user preferences, and usage summaries.
+* Updated the WebSocket service to call the API service for persistence instead of directly accessing the database.
+* Stopped tracking local environment files and added environment example files for service configuration.
+
+### Validated
+
+* WebSocket events are returned successfully through the test client.
+* WebSocket disconnect handling remains intact.
+* Local PostgreSQL runs through Docker and connects through DBeaver.
+* The API service can create and persist users, chat sessions, messages, and user preferences.
+* Saved rows appear correctly in DBeaver.
+* Message retrieval works with sequence ordering and pagination parameters.
+* Swagger displays clean request and response schemas instead of generic string responses.
+* Missing users/chats return `404` responses and conflicting pagination parameters return a `400` response.
+* WebSocket service saves both user messages and assistant responses through the API service.
+* `bot_response` includes persisted message IDs after model generation.
+
+
+## [2026.06.22] (Amrithaa)
+
+### Added
+
+* Added a `/models` endpoint to expose available model options and the default model.
+* Added model configuration objects instead of a plain string-based model dictionary.
+* Added standardized model request and response schemas, including `ModelInput`, `ModelOutput`, and `ChatMessage`.
+* Added a model-agnostic backend pipeline using a registry and adapter-based structure.
+* Added a causal language model adapter for Hugging Face text-generation models using `AutoTokenizer`, `AutoModelForCausalLM`, and `model.generate()`.
+* Added backend state events over WebSocket, including `loading_model`, `thinking`, `bot_response`, and `error`.
+* Added token count reporting for model inputs and outputs.
+* Added latency reporting for model responses.
+* Added clean error handling for unsupported and disabled model keys.
+
+### Updated
+
+* Refactored direct model inference logic into a registry and adapter-based pipeline.
+* Separated model-specific loading and generation logic from the FastAPI WebSocket layer.
+* Updated the backend flow from direct message-to-model inference to `WebSocket request -> ModelInput -> model registry -> adapter selection -> ModelOutput -> WebSocket response`.
+* Set Qwen 2.5 1.5B as the current default working model.
+* Confirmed Llama 3.2 1B Instruct works through the same causal language model adapter.
+* Kept Gemma disabled for now because it may require a separate adapter or loading strategy.
+* Preserved local Transformers-based inference while preparing the backend structure for future vLLM or Kubernetes-managed model serving.
+
+### Validated
+
+* Qwen 2.5 1.5B works through the model-agnostic adapter pipeline.
+* Llama 3.2 1B Instruct works through the same causal language model adapter.
+* Ivalid model keys return controlled error responses instead of crashing the backend.
+* Disabled models return controlled error responses.
+* WebSocket state flow works with `loading_model -> thinking -> bot_response/error`.
+
+## [2026.06.17] (Amrithaa)
+
+### Added
+
+* Implemented the initial backend for chatbot communication with mock responses.
+* Added FastAPI WebSocket communication.
+* Added request and response message handling.
+* Added initial Hugging Face Transformers integration for basic LLM-generated chatbot responses.
+* Added a test client for validating backend communication and model inference.
+* Expanded backend requirements for model inference support.
+
+### Updated
+
+* Replaced mock response handling with initial model-generated response handling.
+* Updated test message behavior for validating the WebSocket and model inference path.
+* Prepared the backend for future replacement of direct Transformers inference with vLLM-based serving.
