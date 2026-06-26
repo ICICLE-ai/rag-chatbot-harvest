@@ -62,6 +62,7 @@ Verified local end-to-end flow: frontend login, chat creation, WebSocket connect
 
 ### Added
 
+* Added separate design contracts for existing backend services, including specifications for error-handling, and frontend-backend shapes.  
 * Added a dedicated `model-service` for separated model inference.
 * Added `GET /health` endpoint for the model service.
 * Added `POST /generate` endpoint for model generation requests.
