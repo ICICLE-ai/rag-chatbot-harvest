@@ -4,6 +4,35 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+## [2026.06.26] (Amrithaa)
+
+### Added
+
+* Added a dedicated `model-service` for separated model inference.
+* Added `GET /health` endpoint for the model service.
+* Added `POST /generate` endpoint for model generation requests.
+* Added model-service schemas for model input/output handling.
+* Added model-service adapter and LLM inference logic.
+* Added WebSocket-side `model_client` to call the model service over HTTP.
+* Added `MODEL_SERVICE_URL` environment configuration for routing generation requests from the WebSocket service to the model service.
+
+### Updated
+
+* Updated the WebSocket service so it no longer directly owns model inference.
+* Updated the WebSocket generation flow to call the model service instead of importing the local LLM module.
+* Moved model inference responsibility into the model-service layer.
+* Updated Docker Compose to include the new model-service gateway in the backend stack.
+
+### Validated
+
+* `model-service` health endpoint works.
+* `/generate` requests directs to model service.
+* Docker exposes the model service successfully.
+* Separated generation flow works through:
+    *  WebSocket service → model service → model response
+* Model inference is now separated behind a dedicated model-service gateway.
+
+
 ## [2026.06.25] (Amrithaa)
 
 ## Added
@@ -12,8 +41,6 @@ All notable changes to this project will be documented in this file.
 * Added WebSocket-side handling for messages with `chat_id = null`.
 * Added API client logic to create a new chat session through `POST /chats`.
 * Reused the returned `chat_id` when saving the user and assistant messages. New chat flows return a real `chat_id` so follow-up messages can stay under the same conversation.
-
-
 
 ## Updated
 
