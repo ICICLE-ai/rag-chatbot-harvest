@@ -42,10 +42,36 @@ All notable changes to this project will be documented in this file.
 * Added WebSocket-side handling for messages with `chat_id = null`.
 * Added API client logic to create a new chat session through `POST /chats`.
 * Reused the returned `chat_id` when saving the user and assistant messages. New chat flows return a real `chat_id` so follow-up messages can stay under the same conversation.
+* Added Docker support for the existing backend stack.
+* Added Docker Compose for:
+  * `postgres`
+  * `api-service`
+  * `websocket-service`
+* Added Docker environment configuration for service startup.
+* Added container networking between backend services.
+* Added Docker-based Postgres setup with persistent volume support.
+* Added Docker Compose health dependency handling for Postgres startup.
+* Added host port mappings for local Docker testing.
+* Added `.dockerignore` rules to avoid copying unnecessary local files and virtual environments into service images.
 
-## Updated
+### Updated
 
 * Removed Python cache files from Git tracking
+* Updated backend services to run through Docker using Python 3.13.
+* Updated API service configuration to read `DATABASE_URL` from the environment.
+* Updated WebSocket service configuration to read `API_SERVICE_URL` from the environment.
+* Updated service-to-service communication so:
+  * `api-service` connects to Postgres using the Docker hostname `postgres`
+  * `websocket-service` connects to the API service using `http://api-service:8000`
+* Updated dependency files so required runtime packages are available inside containers.
+
+### Validated
+
+* Docker builds the API and WebSocket service images successfully.
+* Postgres starts successfully through Docker Compose.
+* API and WebSocket service starts successfully in Docker.
+* `/health` works for the API & WebSocket service.
+* WebSocket test client can connect to the containerized WebSocket service and return a model response in the Dockerized backend setup.
 
 ## [2026.06.23] (Amrithaa)
 
