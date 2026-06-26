@@ -6,6 +6,12 @@ All notable changes to this project will be documented in this file.
 
 ## [2026.06.23] (Amrithaa)
 
+## Updated
+
+* Removed Python cache files from Git tracking
+
+## [2026.06.23] (Amrithaa)
+
 ### Added
 
 * Added Pydantic schemas for incoming WebSocket chat messages and outgoing WebSocket events, including `server_ack`, `state`, `bot_response`, and `error`.
