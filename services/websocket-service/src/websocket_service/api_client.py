@@ -3,7 +3,57 @@ from typing import Any, Optional
 
 import httpx
 
-API_SERVICE_URL = os.getenv("API_SERVICE_URL", "http://127.0.0.1:8001")
+API_SERVICE_URL = os.getenv("API_SERVICE_URL", "http://127.0.0.1:8000")
+
+
+async def create_chat_session(
+    user_id: int,
+    selected_model: str,
+    first_message: Optional[str] = None,
+    title: Optional[str] = None,
+) -> dict[str, Any]:
+    chat_title = title
+
+    if chat_title is None:
+        chat_title = (first_message or "New chat").strip()[:80] or "New chat"
+
+    payload = {
+        "user_id": user_id,
+        "selected_model": selected_model,
+        "title": chat_title,
+    }
+
+    async with httpx.AsyncClient(timeout=10.0) as client:
+        response = await client.post(
+            f"{API_SERVICE_URL}/chats",
+            json=payload,
+        )
+
+    response.raise_for_status()
+    return response.json()
+
+
+async def ensure_chat_id(
+    chat_id: Optional[int],
+    user_id: int,
+    selected_model: str,
+    first_message: str,
+) -> int:
+    if chat_id is not None:
+        return chat_id
+
+    created_chat = await create_chat_session(
+        user_id=user_id,
+        selected_model=selected_model,
+        first_message=first_message,
+    )
+
+    new_chat_id = created_chat.get("chat_id") or created_chat.get("id")
+
+    if new_chat_id is None:
+        raise RuntimeError(f"API did not return a chat_id: {created_chat}")
+
+    return int(new_chat_id)
 
 
 async def save_chat_message(

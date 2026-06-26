@@ -6,6 +6,15 @@ All notable changes to this project will be documented in this file.
 
 ## [2026.06.23] (Amrithaa)
 
+## Added
+
+* Removed Python cache files from Git tracking
+* Added WebSocket-side handling for messages with `chat_id = null`.
+* Added API client logic to create a new chat session through `POST /chats`.
+* Reused the returned `chat_id` when saving the user and assistant messages. New chat flows return a real `chat_id` so follow-up messages can stay under the same conversation.
+
+
+
 ## Updated
 
 * Removed Python cache files from Git tracking
