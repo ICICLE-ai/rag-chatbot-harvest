@@ -62,6 +62,10 @@ Verified local end-to-end flow: frontend login, chat creation, WebSocket connect
 
 ### Added
 
+* Added initial Kubernetes deployment for Postgres, API service, WebSocket service, and model service and internal service-to-service communication.
+* Configured Kubernetes environment variables for API database access, WebSocket API/model routing, and service ports.
+* Added local Kubernetes support using Docker Desktop Kubernetes and locally built Docker images.
+* Added temporary Kubernetes-based Postgres storage for local testing.
 * Added separate design contracts for existing backend services, including specifications for error-handling, and frontend-backend shapes.  
 * Added a dedicated `model-service` for separated model inference.
 * Added `GET /health` endpoint for the model service.
@@ -81,6 +85,10 @@ Verified local end-to-end flow: frontend login, chat creation, WebSocket connect
 
 ### Validated
 
+* Postgres runs successfully in Kubernetes.
+* API, model and websocket service starts successfully in Kubernetes 
+* Local Docker images can be loaded into the Kubernetes node runtime.
+* Kubernetes services can replace Docker Compose networking for the separated backend architecture.
 * `model-service` health endpoint works.
 * `/generate` requests directs to model service.
 * Docker exposes the model service successfully.
