@@ -10,6 +10,36 @@ All notable changes to this project will be documented in this file.
 * Updated Docker Compose and root Dockerfile to build tagged local images for API, WebSocket, model-service, and frontend (new).
 * Fixed WebSocket/model response handling so latency_ms is always initialized safely and stale timeout/error paths no longer break generation responses.
 
+## [2026.06.26] (Amrithaa)
+
+### Added
+
+* Added a dedicated `model-service` for separated model inference.
+* Added `GET /health` endpoint for the model service.
+* Added `POST /generate` endpoint for model generation requests.
+* Added model-service schemas for model input/output handling.
+* Added model-service adapter and LLM inference logic.
+* Added WebSocket-side `model_client` to call the model service over HTTP.
+* Added `MODEL_SERVICE_URL` environment configuration for routing generation requests from the WebSocket service to the model service.
+
+### Updated
+
+* Updated the WebSocket service so it no longer directly owns model inference.
+* Updated the WebSocket generation flow to call the model service instead of importing the local LLM module.
+* Moved model inference responsibility into the model-service layer.
+* Updated Docker Compose to include the new model-service gateway in the backend stack.
+
+### Validated
+
+* `model-service` health endpoint works.
+* `/generate` requests directs to model service.
+* Docker exposes the model service successfully.
+* Separated generation flow works through:
+    *  WebSocket service → model service → model response
+* Model inference is now separated behind a dedicated model-service gateway.
+
+## [2026.06.25] (Amrithaa)
+
 ### Validated
 Verified local end-to-end flow: frontend login, chat creation, WebSocket connection, model response, and persisted chat history.
 
