@@ -122,7 +122,7 @@ Sent when the assistant response has been generated and saved.
   "assistant_message_id": "uuid",
   "sequence_number": 2,
   "message": "Generated answer...",
-  "model": "qwen-2.5-1.5b",
+  "model_key": "qwen-2.5-1.5b",
   "latency_ms": 1200,
   "input_tokens": 45,
   "output_tokens": 110
