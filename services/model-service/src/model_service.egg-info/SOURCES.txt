@@ -1,0 +1,13 @@
+pyproject.toml
+src/model_service/__init__.py
+src/model_service/adapters.py
+src/model_service/llm.py
+src/model_service/main.py
+src/model_service/schemas.py
+src/model_service.egg-info/PKG-INFO
+src/model_service.egg-info/SOURCES.txt
+src/model_service.egg-info/dependency_links.txt
+src/model_service.egg-info/requires.txt
+src/model_service.egg-info/top_level.txt
+src/model_service/api/generate.py
+src/model_service/api/health.py

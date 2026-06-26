@@ -49,11 +49,12 @@ class ErrorEvent(BaseModel):
     latency_ms: Optional[float] = None
     error: Optional[str] = None
     chat_id: Optional[int] = None
-
+    
+    
 class ChatMessage(BaseModel):
     role: Literal["system", "user", "assistant"]
     content: str
-
+      
 
 class ModelInput(BaseModel):
     model_key: str

@@ -1,6 +1,6 @@
 import uuid
 from fastapi import FastAPI, WebSocket, WebSocketDisconnect
-from websocket_service.llm import get_model_response, MODELS, DEFAULT_MODEL
+from websocket_service.model_client import get_model_response, MODELS, DEFAULT_MODEL
 
 from websocket_service.schemas import (
     ModelInput,

@@ -7,7 +7,7 @@ services:
       POSTGRES_USER: harvest_user
       POSTGRES_PASSWORD: harvest_password
     ports:
-      - "5432:5432"
+      - "15432:5432"
     volumes:
       - postgres_data:/var/lib/postgresql/data
     healthcheck:
@@ -28,7 +28,7 @@ services:
       PORT: 8000
       DATABASE_URL: postgresql://harvest_user:harvest_password@postgres:5432/harvest
     ports:
-      - "8000:8000"
+      - "18000:8000"
     depends_on:
       postgres:
         condition: service_healthy
@@ -44,12 +44,25 @@ services:
     environment:
       PORT: 8001
       API_SERVICE_URL: http://api-service:8000
+      MODEL_SERVICE_URL: http://model-service:8002
       DEFAULT_MODEL: qwen-2.5-1.5b
-      MODEL_MODE: mock
     ports:
-      - "8001:8001"
+      - "18001:8001"
     depends_on:
       - api-service
+      - model-service
+  model-service:
+    build:
+      context: .
+      dockerfile: Dockerfile
+      args:
+        SERVICE_DIR: services/model-service
+        APP_MODULE: model_service.main:app
+    container_name: harvest-model-service
+    environment:
+      PORT: 8002
+    ports:
+      - "18002:8002"
 
 volumes:
   postgres_data:

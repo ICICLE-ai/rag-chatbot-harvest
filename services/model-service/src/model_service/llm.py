@@ -1,7 +1,7 @@
 import time
 from transformers import AutoTokenizer, AutoModelForCausalLM
-from websocket_service.schemas import ModelInput, ModelOutput, ChatMessage
-from websocket_service.adapters import CausalLMAdapter
+from model_service.schemas import ModelInput, ModelOutput, ChatMessage
+from model_service.adapters import CausalLMAdapter
 
 MODELS = {
     "llama-3.2-1b-instruct": {

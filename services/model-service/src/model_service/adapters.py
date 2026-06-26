@@ -2,7 +2,7 @@ import time
 import torch
 from transformers import AutoTokenizer, AutoModelForCausalLM
 
-from websocket_service.schemas import ModelInput, ModelOutput, ChatMessage
+from model_service.schemas import ModelInput, ModelOutput, ChatMessage
 
 
 class CausalLMAdapter:

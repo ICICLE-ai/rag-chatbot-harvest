@@ -5,7 +5,7 @@ import json
 async def test_chat():
 
     async with websockets.connect(
-        "ws://127.0.0.1:8001/ws/chat",
+        "ws://127.0.0.1:18001/ws/chat",
         open_timeout=60,
         ping_interval=None
     ) as ws:
@@ -13,9 +13,9 @@ async def test_chat():
         await ws.send(json.dumps({
             "type": "user_message",
             "request_id": "demo-001",
-            # "chat_id": "null",
+            "chat_id": None,
             "model_key": "qwen-2.5-1.5b",
-            "message": "Would you recommend that I use corn or soybeans for my farm in Ohio?",
+            "message": "What is a pH level?",
             "max_new_tokens": 40,
             "temperature": 0.7
         }))
