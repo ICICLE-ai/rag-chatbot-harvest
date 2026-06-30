@@ -248,6 +248,8 @@ Retry:
 ```text
 User may need to log in again.
 ```
+## Failure: Model timeout 
+If model hangs, the request blocks indefinitely without a recovery or failure report. Need Aashi's input here as she handled this.
 
 ## Logging Minimums
 
