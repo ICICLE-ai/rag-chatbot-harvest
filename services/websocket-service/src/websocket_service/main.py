@@ -16,7 +16,7 @@ from pydantic import ValidationError
 from websocket_service.api.health import router as health_router
 
 from httpx import HTTPStatusError
-from websocket_service.api_client import save_chat_message
+from websocket_service.api_client import save_chat_message, ensure_chat_id
 
 app = FastAPI(title="Extension Bot Websocket Service")
 app.include_router(health_router)
@@ -80,25 +80,32 @@ async def chat_websocket(websocket: WebSocket):
                 
                 user_message_record = None
 
-                if chat_id is not None:
-                    try:
-                        user_message_record = await save_chat_message(
-                            chat_id=chat_id,
-                            role="user",
-                            content=incoming.message,
-                            model_key=model_key,
-                            request_id=request_id,
-                        )
-                    except HTTPStatusError as e:
-                        event = ErrorEvent(
-                            request_id=request_id,
-                            message="Failed to save user message.",
-                            model_key=model_key,
-                            chat_id=chat_id,
-                            error=f"API service returned {e.response.status_code}: {e.response.text}",
-                        )
-                        await websocket.send_json(event.model_dump())
-                        continue
+                chat_id = await ensure_chat_id(
+                chat_id=incoming.chat_id,
+                user_id=incoming.user_id,
+                selected_model=incoming.model_key,
+                first_message=incoming.message,
+                )
+                
+                try:
+                    user_message_record = await save_chat_message(
+                    chat_id=chat_id,
+                    role="user",
+                    content=incoming.message,
+                    model_key=model_key,
+                    request_id=request_id,
+                    )
+                
+                except HTTPStatusError as e:
+                    event = ErrorEvent(
+                        request_id=request_id,
+                        message="Failed to save user message.",
+                        model_key=model_key,
+                        chat_id=chat_id,
+                        error=f"API service returned {e.response.status_code}: {e.response.text}",
+                    )
+                    await websocket.send_json(event.model_dump())
+                    continue
     
                 ack_event = ServerAckEvent(
                     request_id=request_id,
@@ -165,6 +172,7 @@ async def chat_websocket(websocket: WebSocket):
                             )
                             await websocket.send_json(event.model_dump())
                             continue
+                    
                     response_event = BotResponseEvent(
                     request_id=request_id,
                     status="success",

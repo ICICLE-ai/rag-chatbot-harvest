@@ -12,10 +12,10 @@ async def test_chat():
 
         await ws.send(json.dumps({
             "type": "user_message",
-            "request_id": "test-001",
+            "request_id": "demo-001",
             "chat_id": 6,
             "model_key": "qwen-2.5-1.5b",
-            "message": "Why are my leaves so dry because of the Ohio weather?",
+            "message": "Is corn well suited for the regional Ohio weather?",
             "max_new_tokens": 40,
             "temperature": 0.7
         }))

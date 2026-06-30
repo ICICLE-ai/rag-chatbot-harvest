@@ -14,6 +14,14 @@ def create_chat_route(
     payload: ChatSessionCreate,
     session: Session = Depends(get_session),
 ):
+    user = get_user(session, payload.user_id)
+
+    if user is None:
+        raise HTTPException(
+            status_code=404,
+            detail="User not found.",
+        )
+        
     return create_chat_session(
         session=session,
         user_id=payload.user_id,
