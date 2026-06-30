@@ -1,6 +1,5 @@
 import time
-from transformers import AutoTokenizer, AutoModelForCausalLM
-from model_service.schemas import ModelInput, ModelOutput, ChatMessage
+from model_service.schemas import ModelInput, ModelOutput
 from model_service.adapters import CausalLMAdapter
 
 MODELS = {
@@ -34,23 +33,23 @@ DEFAULT_MODEL = "qwen-2.5-1.5b"
 
 _loaded_adapters = {}
 
-def format_messages(messages: list[ChatMessage]) -> str:
-    """
-    Basic prompt formatter for now.
-    Later, each adapter can have its own formatter.
-    """
-    prompt_parts = []
+# def format_messages(messages: list[ChatMessage]) -> str:
+#     """
+#     Basic prompt formatter for now.
+#     Later, each adapter can have its own formatter.
+#     """
+#     prompt_parts = []
 
-    for message in messages:
-        if message.role == "system":
-            prompt_parts.append(f"System: {message.content}")
-        elif message.role == "user":
-            prompt_parts.append(f"User: {message.content}")
-        elif message.role == "assistant":
-            prompt_parts.append(f"Assistant: {message.content}")
+#     for message in messages:
+#         if message.role == "system":
+#             prompt_parts.append(f"System: {message.content}")
+#         elif message.role == "user":
+#             prompt_parts.append(f"User: {message.content}")
+#         elif message.role == "assistant":
+#             prompt_parts.append(f"Assistant: {message.content}")
 
-    prompt_parts.append("Assistant:")
-    return "\n".join(prompt_parts)
+#     prompt_parts.append("Assistant:")
+#     return "\n".join(prompt_parts)
 
 def get_adapter(model_key: str):
     if model_key not in MODELS:
