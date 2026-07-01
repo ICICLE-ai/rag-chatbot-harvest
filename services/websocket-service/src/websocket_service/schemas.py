@@ -50,6 +50,7 @@ class ErrorEvent(BaseModel):
     latency_ms: Optional[float] = None
     error: Optional[str] = None
     chat_id: Optional[int] = None
+    error_code: Optional[str] = None
 
 
 class ChatMessage(BaseModel):

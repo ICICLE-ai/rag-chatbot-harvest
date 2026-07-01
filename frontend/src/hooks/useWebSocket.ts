@@ -108,7 +108,18 @@ export function useWebSocket(
           onMessage(data.message, data.title ?? undefined);
         }
       } else if (data.type === 'error') {
-        onMessage('Something went wrong. Please try again.');
+        const errorMessages: Record<string, string> = {
+          AUTH_REQUIRED: 'Please log in to continue.',
+          AUTH_INVALID: 'Your session has expired. Please log in again.',
+          INVALID_USERNAME: 'Unable to verify your account. Please log in again.',
+          API_SERVICE_UNAVAILABLE: 'The chat service is temporarily unavailable. Please try again.',
+          MODEL_SERVICE_UNAVAILABLE: 'The selected model is temporarily unavailable. Please try again.',
+          GENERATION_FAILED: 'The model could not generate a response. Please try again.',
+          ASSISTANT_SAVE_FAILED: 'A response was generated but could not be saved. Please try again.',
+          EMPTY_MESSAGE: 'Please enter a message.',
+        };
+        const friendlyMessage = errorMessages[data.error_code] || 'Something went wrong. Please try again.';
+        onMessage(friendlyMessage);
       } else if (
         data.type === 'server_ack' ||
         data.message === 'Message received.' ||

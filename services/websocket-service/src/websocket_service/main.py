@@ -46,9 +46,6 @@ def list_models():
 
 
 async def generate_title(user_message: str, model_key: str) -> str:
-    """
-    Generate a short chat title from the user's first message alone.
-    """
     try:
         title_output = await get_model_response(
             chat_id=None,
@@ -72,10 +69,6 @@ async def maybe_generate_title(
     user_message: str,
     model_key: str,
 ) -> str | None:
-    """
-    Generate and save a title for this chat, but only if it doesn't
-    already have one.
-    """
     try:
         chat = await get_chat(chat_id)
     except HTTPStatusError as e:
@@ -105,7 +98,7 @@ async def maybe_generate_title(
 async def chat_websocket(websocket: WebSocket):
     await websocket.accept()
 
-    # --- AUTH CHECK: verify the token before doing anything else ---
+    # --- AUTH CHECK ---
     token = websocket.query_params.get("token")
 
     if not token:
@@ -114,6 +107,7 @@ async def chat_websocket(websocket: WebSocket):
             request_id=str(uuid.uuid4()),
             message="Authentication required.",
             error="No token provided.",
+            error_code="AUTH_REQUIRED",  # error_code added
         )
         await websocket.send_json(error_event.model_dump())
         await websocket.close()
@@ -127,6 +121,7 @@ async def chat_websocket(websocket: WebSocket):
             request_id=str(uuid.uuid4()),
             message="Invalid or expired session. Please log in again.",
             error=str(e),
+            error_code="AUTH_INVALID",  # error_code added
         )
         await websocket.send_json(error_event.model_dump())
         await websocket.close()
@@ -144,6 +139,7 @@ async def chat_websocket(websocket: WebSocket):
             request_id=str(uuid.uuid4()),
             message="Unable to verify the current user.",
             error=str(e),
+            error_code="INVALID_USERNAME",  # error_code added, matches Amrithaa's contract
         )
         await websocket.send_json(error_event.model_dump())
         await websocket.close()
@@ -170,12 +166,11 @@ async def chat_websocket(websocket: WebSocket):
                         message="Empty user message.",
                         model_key=model_key,
                         error="Message cannot be empty.",
+                        error_code="EMPTY_MESSAGE",  # error_code added
                     )
                     await websocket.send_json(event.model_dump())
                     continue
 
-                # Lazy chat creation - uses server-resolved user_id,
-                # not the client-supplied one
                 chat_id = await ensure_chat_id(
                     chat_id=incoming.chat_id,
                     user_id=user_id,
@@ -199,6 +194,7 @@ async def chat_websocket(websocket: WebSocket):
                         model_key=model_key,
                         chat_id=chat_id,
                         error=f"API service returned {e.response.status_code}: {e.response.text}",
+                        error_code="API_SERVICE_UNAVAILABLE",  # error_code added, matches contract
                     )
                     await websocket.send_json(event.model_dump())
                     continue
@@ -229,8 +225,6 @@ async def chat_websocket(websocket: WebSocket):
                 )
                 await websocket.send_json(thinking_event.model_dump())
 
-                # Cancellation on disconnect - wraps the HTTP call to
-                # model-service, which builds context internally
                 generation_task = asyncio.create_task(
                     get_model_response(
                         chat_id=chat_id,
@@ -273,6 +267,7 @@ async def chat_websocket(websocket: WebSocket):
                             latency_ms=model_output.latency_ms,
                             chat_id=chat_id,
                             error=f"API service returned {e.response.status_code}: {e.response.text}",
+                            error_code="ASSISTANT_SAVE_FAILED",  # error_code added, matches contract
                         )
                         await websocket.send_json(event.model_dump())
                         continue
@@ -302,6 +297,7 @@ async def chat_websocket(websocket: WebSocket):
                         "model_key": model_output.model_key,
                         "latency_ms": model_output.latency_ms,
                         "error": model_output.error,
+                        "error_code": "GENERATION_FAILED",  # error_code added, matches contract
                     })
 
             except ValidationError as e:
@@ -310,6 +306,7 @@ async def chat_websocket(websocket: WebSocket):
                     request_id=request_id,
                     message="Invalid WebSocket request format.",
                     error=str(e),
+                    error_code="INVALID_REQUEST",  # error_code added
                 )
                 await websocket.send_json(event.model_dump())
 
@@ -319,6 +316,7 @@ async def chat_websocket(websocket: WebSocket):
                     request_id=request_id,
                     message="Unexpected backend error.",
                     error=str(e),
+                    error_code="INTERNAL_ERROR",  # error_code added
                 )
                 await websocket.send_json(event.model_dump())
 
