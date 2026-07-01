@@ -5,8 +5,8 @@ import { router } from 'expo-router';
 import { useState } from 'react';
 import { Modal, Platform, ScrollView, Text, TextInput, TouchableOpacity, View } from 'react-native';
 
-const AUTH_LOGOUT_URL = "http://localhost:8000/auth/logout";
-const API_BASE_URL = 'http://localhost:8000';
+const AUTH_LOGOUT_URL = `${process.env.EXPO_PUBLIC_API_BASE_URL || 'http://localhost:8000'}/auth/logout`;
+const API_BASE_URL = process.env.EXPO_PUBLIC_API_BASE_URL || 'http://localhost:8000';
 
 export default function WebSidebar() {
   const [expanded, setExpanded] = useState(false);

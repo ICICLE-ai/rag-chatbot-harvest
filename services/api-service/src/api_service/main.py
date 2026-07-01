@@ -1,5 +1,7 @@
+import os
 from fastapi import FastAPI
-
+from fastapi.middleware.cors import CORSMiddleware
+from starlette.middleware.sessions import SessionMiddleware
 from api_service.api.health import router as health_router
 from api_service.api.users import router as users_router
 from api_service.api.chats import router as chats_router
@@ -7,8 +9,31 @@ from api_service.api.messages import router as messages_router
 from api_service.db.database import create_db_and_tables
 from api_service.api.preferences import router as preferences_router
 from api_service.api.usage import router as usage_router
+from api_service.api.auth_routes import router as auth_router
+from api_service.config import load_tapis_config, APP_SECRET
+
+FRONTEND_URL = os.getenv("FRONTEND_URL", "http://localhost:8081")
 
 app = FastAPI(title="Extension Bot API Service")
+
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=[FRONTEND_URL],
+    allow_credentials=True,
+    allow_methods=["*"],
+    allow_headers=["*"],
+)
+
+app.state.tapis = load_tapis_config()
+app.state.app_secret = APP_SECRET
+
+app.add_middleware(
+    SessionMiddleware,
+    secret_key=APP_SECRET,
+    same_site="lax",
+    https_only=False,
+    max_age=14 * 24 * 3600,
+)
 
 
 @app.on_event("startup")
@@ -22,3 +47,4 @@ app.include_router(chats_router)
 app.include_router(messages_router)
 app.include_router(preferences_router)
 app.include_router(usage_router)
+app.include_router(auth_router)

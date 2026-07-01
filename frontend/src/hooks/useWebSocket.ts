@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 
-const WS_BASE_URL = 'ws://localhost:8001/ws/chat';
+const WS_BASE_URL = process.env.EXPO_PUBLIC_WS_BASE_URL || 'ws://localhost:8001/ws/chat';
 const MAX_RECONNECT_ATTEMPTS = 5;
 const RECONNECT_DELAYS = [1000, 2000, 4000, 8000, 16000];
 const REQUEST_TIMEOUT_MS = 5 * 60 * 1000; // 5 minutes
@@ -23,10 +23,8 @@ export function useWebSocket(
 
   const chatIdRef = useRef<number | null>(chatId);
   const selectedModelRef = useRef<string>(selectedModel);
-  
-  // Track pending requests with their timeouts
+
   const pendingRequestsRef = useRef<Map<string, ReturnType<typeof setTimeout>>>(new Map());
-  // Track request_ids that have timed out
   const timedOutRequestsRef = useRef<Set<string>>(new Set());
 
   useEffect(() => { chatIdRef.current = chatId; }, [chatId]);
@@ -42,7 +40,6 @@ export function useWebSocket(
       if (reconnectTimerRef.current) {
         clearTimeout(reconnectTimerRef.current);
       }
-      // Clean up all pending request timeouts
       pendingRequestsRef.current.forEach(timeout => clearTimeout(timeout));
       pendingRequestsRef.current.clear();
       timedOutRequestsRef.current.clear();
@@ -89,14 +86,12 @@ export function useWebSocket(
 
       console.log('[PARSED MESSAGE]', data);
 
-      // Check if this response is for a timed-out request
       if (data.request_id && timedOutRequestsRef.current.has(data.request_id)) {
         console.log(`[IGNORED] Response for timed-out request_id: ${data.request_id}`);
         timedOutRequestsRef.current.delete(data.request_id);
         return;
       }
 
-      // Clear timeout for this request if it exists
       if (data.request_id) {
         const timeout = pendingRequestsRef.current.get(data.request_id);
         if (timeout) {
@@ -172,7 +167,7 @@ export function useWebSocket(
     }
 
     const request_id = `${Date.now()}-${Math.random().toString(36).slice(2)}`;
-    
+
     const payload = {
       message,
       model_key: selectedModelRef.current,
@@ -180,11 +175,9 @@ export function useWebSocket(
       chat_id: chatIdRef.current,
     };
 
-    // Set timeout for this request
     const timeoutId = setTimeout(() => {
       console.log(`[REQUEST TIMEOUT] request_id: ${request_id} exceeded ${REQUEST_TIMEOUT_MS}ms`);
       onMessage('Request took too long to complete. Please try again.');
-      // Mark this request as timed out so we ignore responses for it
       timedOutRequestsRef.current.add(request_id);
       pendingRequestsRef.current.delete(request_id);
     }, REQUEST_TIMEOUT_MS);

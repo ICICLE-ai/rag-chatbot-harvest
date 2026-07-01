@@ -2,8 +2,28 @@ import os
 from typing import Any, Optional
 
 import httpx
+from dotenv import load_dotenv
+
+load_dotenv()
 
 API_SERVICE_URL = os.getenv("API_SERVICE_URL", "http://127.0.0.1:8000")
+
+
+async def resolve_user_id(username: str) -> int:
+    """
+    Resolves a verified TAPIS username into an internal user_id,
+    creating the user in api-service if they don't exist yet.
+    This is the trusted source for user_id in the websocket flow,
+    rather than accepting whatever user_id the client sends.
+    """
+    async with httpx.AsyncClient(timeout=10.0) as client:
+        response = await client.post(
+            f"{API_SERVICE_URL}/users/ensure",
+            json={"username": username},
+        )
+    response.raise_for_status()
+    data = response.json()
+    return int(data["id"])
 
 
 async def create_chat_session(
@@ -84,5 +104,24 @@ async def save_chat_message(
             json=payload,
         )
 
+    response.raise_for_status()
+    return response.json()
+
+
+async def update_chat_title(chat_id: int, title: str) -> dict[str, Any]:
+    async with httpx.AsyncClient(timeout=10.0) as client:
+        response = await client.patch(
+            f"{API_SERVICE_URL}/chats/{chat_id}",
+            json={"title": title},
+        )
+    response.raise_for_status()
+    return response.json()
+
+
+async def get_chat(chat_id: int) -> dict[str, Any]:
+    async with httpx.AsyncClient(timeout=10.0) as client:
+        response = await client.get(
+            f"{API_SERVICE_URL}/chats/{chat_id}",
+        )
     response.raise_for_status()
     return response.json()

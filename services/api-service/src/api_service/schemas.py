@@ -1,5 +1,4 @@
 from typing import Literal, Optional
-
 from pydantic import BaseModel
 from datetime import datetime
 
@@ -14,6 +13,10 @@ class ChatSessionCreate(BaseModel):
     title: str = "New Chat"
 
 
+class ChatSessionUpdate(BaseModel):
+    title: str
+
+
 class MessageCreate(BaseModel):
     role: Literal["user", "assistant", "system"]
     content: str
@@ -22,7 +25,8 @@ class MessageCreate(BaseModel):
     request_id: Optional[str] = None
     input_tokens: Optional[int] = None
     output_tokens: Optional[int] = None
-    latency_ms: Optional[float] = None       
+    latency_ms: Optional[float] = None
+
 
 class UserRead(BaseModel):
     id: int
@@ -42,7 +46,6 @@ class ChatSessionRead(BaseModel):
 class MessageRead(BaseModel):
     id: int
     chat_id: int
-    sequence_number: int
     role: Literal["user", "assistant", "system"]
     content: str
     status: str
@@ -51,7 +54,8 @@ class MessageRead(BaseModel):
     input_tokens: Optional[int] = None
     output_tokens: Optional[int] = None
     latency_ms: Optional[float] = None
-    created_at: datetime   
+    created_at: datetime
+
 
 class UserPreferenceUpdate(BaseModel):
     theme: Optional[Literal["light", "dark", "system"]] = None
@@ -73,6 +77,7 @@ class UserPreferenceRead(BaseModel):
     language: str
     created_at: datetime
     updated_at: datetime
+
 
 class ChatUsageRead(BaseModel):
     chat_id: int

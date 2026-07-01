@@ -8,7 +8,7 @@ class ChatMessage(BaseModel):
 class ModelInput(BaseModel):
     model_key: str
     messages: list[ChatMessage]
-    max_new_tokens: int = 40
+    max_new_tokens: int = 512
     temperature: float = 0.7
     request_id: str
 

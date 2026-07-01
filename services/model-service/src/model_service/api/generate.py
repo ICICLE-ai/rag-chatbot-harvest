@@ -5,6 +5,7 @@ from pydantic import BaseModel
 
 from model_service.llm import get_model_response
 from model_service.schemas import ChatMessage, ModelInput
+from model_service.context_builder import build_context
 
 
 router = APIRouter(tags=["generation"])
@@ -18,7 +19,9 @@ class GenerationConfig(BaseModel):
 class GenerateRequest(BaseModel):
     request_id: str
     model_key: str
-    messages: list[ChatMessage]
+    chat_id: Optional[int] = None
+    current_message: str
+    system_prompt: str = "You are a helpful agricultural extension chatbot."
     generation_config: Optional[GenerationConfig] = None
 
 
@@ -41,9 +44,17 @@ class GenerateResponse(BaseModel):
 async def generate(payload: GenerateRequest):
     generation_config = payload.generation_config or GenerationConfig()
 
+    messages = await build_context(
+        chat_id=payload.chat_id,
+        current_message=payload.current_message,
+        model_key=payload.model_key,
+        system_prompt=payload.system_prompt,
+        token_budget=2000,
+    )
+
     model_input = ModelInput(
         model_key=payload.model_key,
-        messages=payload.messages,
+        messages=messages,
         max_new_tokens=generation_config.max_new_tokens,
         temperature=generation_config.temperature,
         request_id=payload.request_id,

@@ -31,21 +31,6 @@ def create_chat_session(
     return chat
 
 
-def get_next_sequence_number(session: Session, chat_id: int) -> int:
-    statement = (
-        select(Message)
-        .where(Message.chat_id == chat_id)
-        .order_by(Message.sequence_number.desc())
-    )
-
-    last_message = session.exec(statement).first()
-
-    if last_message is None:
-        return 1
-
-    return last_message.sequence_number + 1
-
-
 def create_message(
     session: Session,
     chat_id: int,
@@ -58,11 +43,8 @@ def create_message(
     output_tokens: Optional[int] = None,
     latency_ms: Optional[float] = None,
 ) -> Message:
-    sequence_number = get_next_sequence_number(session, chat_id)
-
     message = Message(
         chat_id=chat_id,
-        sequence_number=sequence_number,
         role=role,
         content=content,
         model_key=model_key,
@@ -89,17 +71,23 @@ def get_messages(
     statement = select(Message).where(Message.chat_id == chat_id)
 
     if before_sequence is not None:
-        statement = statement.where(Message.sequence_number < before_sequence)
+        statement = statement.where(Message.id < before_sequence)
 
     if after_sequence is not None:
-        statement = statement.where(Message.sequence_number > after_sequence)
+        statement = statement.where(Message.id > after_sequence)
 
-    statement = statement.order_by(Message.sequence_number.asc()).limit(limit)
+    statement = statement.order_by(Message.id.asc()).limit(limit)
 
     return list(session.exec(statement).all())
 
+
 def get_user(session: Session, user_id: int) -> User | None:
     statement = select(User).where(User.id == user_id)
+    return session.exec(statement).first()
+
+
+def get_user_by_username(session: Session, username: str) -> User | None:
+    statement = select(User).where(User.username == username)
     return session.exec(statement).first()
 
 
@@ -116,6 +104,21 @@ def get_user_chat_sessions(session: Session, user_id: int) -> list[ChatSession]:
     )
 
     return list(session.exec(statement).all())
+
+
+def delete_chat_session(session: Session, chat_id: int) -> None:
+    # Delete all messages in this chat first
+    messages = get_messages(session, chat_id, limit=10000)
+    for message in messages:
+        session.delete(message)
+    
+    # Delete the chat session
+    chat = get_chat_session(session, chat_id)
+    if chat:
+        session.delete(chat)
+    
+    session.commit()
+
 
 def get_user_preference(
     session: Session,
@@ -177,11 +180,12 @@ def update_user_preference(
     session.refresh(preference)
     return preference
 
+
 def get_chat_usage_summary(session: Session, chat_id: int) -> dict:
     statement = (
         select(Message)
         .where(Message.chat_id == chat_id)
-        .order_by(Message.sequence_number.asc())
+        .order_by(Message.id.asc())
     )
 
     messages = list(session.exec(statement).all())
@@ -212,3 +216,18 @@ def get_chat_usage_summary(session: Session, chat_id: int) -> dict:
         "total_tokens": input_tokens + output_tokens,
         "average_latency_ms": average_latency_ms,
     }
+
+def update_chat_title(session: Session, chat_id: int, title: str) -> ChatSession:
+    chat = get_chat_session(session, chat_id)
+    chat.title = title
+    session.add(chat)
+    session.commit()
+    session.refresh(chat)
+    return chat
+
+
+def ensure_user(session: Session, username: str) -> User:
+    user = get_user_by_username(session, username)
+    if user is not None:
+        return user
+    return create_user(session, username)

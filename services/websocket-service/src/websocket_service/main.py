@@ -1,9 +1,8 @@
+import asyncio
 import uuid
 from fastapi import FastAPI, WebSocket, WebSocketDisconnect
 from websocket_service.model_client import get_model_response, MODELS, DEFAULT_MODEL
-
 from websocket_service.schemas import (
-    ModelInput,
     ChatMessage,
     IncomingChatMessage,
     ServerAckEvent,
@@ -13,14 +12,24 @@ from websocket_service.schemas import (
 )
 from pydantic import ValidationError
 from websocket_service.api.health import router as health_router
-
 from httpx import HTTPStatusError
-from websocket_service.api_client import save_chat_message, ensure_chat_id
+from websocket_service.api_client import (
+    save_chat_message,
+    ensure_chat_id,
+    get_chat,
+    update_chat_title,
+    resolve_user_id,
+)
+from websocket_service.websocket_auth import verify_token
+from websocket_service.jwt_utils import username_from_token
 
 app = FastAPI(title="Extension Bot Websocket Service")
 app.include_router(health_router)
 
-# /model endpoint
+DEFAULT_CHAT_TITLE = "New Chat"
+SYSTEM_PROMPT = "You are a helpful agricultural extension chatbot."
+
+
 @app.get("/models")
 def list_models():
     return {
@@ -34,57 +43,155 @@ def list_models():
             for key, config in MODELS.items()
         },
     }
-    
-# chat endpoint
-@app.websocket("/ws/chat") 
 
-# Runs whenever client connects 
+
+async def generate_title(user_message: str, model_key: str) -> str:
+    """
+    Generate a short chat title from the user's first message alone.
+    """
+    try:
+        title_output = await get_model_response(
+            chat_id=None,
+            current_message=f"Generate a title for a conversation that starts with this message:\n{user_message}",
+            model_key=model_key,
+            request_id=str(uuid.uuid4()),
+            max_new_tokens=20,
+            temperature=0.7,
+            system_prompt="You generate short chat titles. Reply with only the title — 4 to 6 words, no punctuation, no quotes.",
+        )
+        if title_output.status == "success":
+            title = title_output.text.strip().split("\n")[0].strip('"\'').strip()
+            return title[:60]
+    except Exception as e:
+        print(f"[TITLE ERROR] {e}")
+    return user_message[:40]
+
+
+async def maybe_generate_title(
+    chat_id: int,
+    user_message: str,
+    model_key: str,
+) -> str | None:
+    """
+    Generate and save a title for this chat, but only if it doesn't
+    already have one.
+    """
+    try:
+        chat = await get_chat(chat_id)
+    except HTTPStatusError as e:
+        print(f"[TITLE] Could not fetch chat {chat_id} to check title: {e}")
+        return None
+
+    if chat.get("title") != DEFAULT_CHAT_TITLE:
+        return None
+
+    print("[TITLE] Generating title from first message...")
+    generated_title = await generate_title(
+        user_message=user_message,
+        model_key=model_key,
+    )
+    print(f"[TITLE] Generated: {generated_title}")
+
+    try:
+        await update_chat_title(chat_id=chat_id, title=generated_title)
+    except Exception as e:
+        print(f"[TITLE ERROR] Failed to update title: {e}")
+        return None
+
+    return generated_title
+
+
+@app.websocket("/ws/chat")
 async def chat_websocket(websocket: WebSocket):
-    await websocket.accept() # accept connection
+    await websocket.accept()
 
-    # Get message, model, type and send response when user sends message
+    # --- AUTH CHECK: verify the token before doing anything else ---
+    token = websocket.query_params.get("token")
+
+    if not token:
+        print("[AUTH] No token provided, closing connection")
+        error_event = ErrorEvent(
+            request_id=str(uuid.uuid4()),
+            message="Authentication required.",
+            error="No token provided.",
+        )
+        await websocket.send_json(error_event.model_dump())
+        await websocket.close()
+        return
+
+    try:
+        await verify_token(token)
+    except ValueError as e:
+        print(f"[AUTH] Token verification failed: {e}")
+        error_event = ErrorEvent(
+            request_id=str(uuid.uuid4()),
+            message="Invalid or expired session. Please log in again.",
+            error=str(e),
+        )
+        await websocket.send_json(error_event.model_dump())
+        await websocket.close()
+        return
+
+    username = username_from_token(token)
+    print(f"[AUTH] Verified token for username: {username}")
+
+    try:
+        user_id = await resolve_user_id(username)
+        print(f"[AUTH] Resolved user_id: {user_id}")
+    except Exception as e:
+        print(f"[AUTH] Failed to resolve user_id: {e}")
+        error_event = ErrorEvent(
+            request_id=str(uuid.uuid4()),
+            message="Unable to verify the current user.",
+            error=str(e),
+        )
+        await websocket.send_json(error_event.model_dump())
+        await websocket.close()
+        return
+    # --- END AUTH CHECK ---
+
+    generation_task = None
+
     try:
         while True:
             data = await websocket.receive_json()
-            
+
             try:
                 incoming = IncomingChatMessage(**data)
                 chat_id = incoming.chat_id
                 request_id = incoming.request_id or str(uuid.uuid4())
                 model_key = incoming.model_key or DEFAULT_MODEL
-                
+
                 print("Received model_key:", model_key)
-                print("Type of model_key:", type(model_key))
-            
+
                 if not incoming.message.strip():
                     event = ErrorEvent(
-                            request_id=request_id,
-                            message="Empty user message.",
-                            model_key=model_key,
-                            error="Message cannot be empty.",)
-                    
-                    await websocket.send_json(
-                        event.model_dump())
+                        request_id=request_id,
+                        message="Empty user message.",
+                        model_key=model_key,
+                        error="Message cannot be empty.",
+                    )
+                    await websocket.send_json(event.model_dump())
                     continue
-                
-                user_message_record = None
 
+                # Lazy chat creation - uses server-resolved user_id,
+                # not the client-supplied one
                 chat_id = await ensure_chat_id(
-                chat_id=incoming.chat_id,
-                user_id=incoming.user_id,
-                selected_model=incoming.model_key,
-                first_message=incoming.message,
+                    chat_id=incoming.chat_id,
+                    user_id=user_id,
+                    selected_model=incoming.model_key,
+                    first_message=incoming.message,
                 )
-                
+
+                user_message_record = None
                 try:
                     user_message_record = await save_chat_message(
-                    chat_id=chat_id,
-                    role="user",
-                    content=incoming.message,
-                    model_key=model_key,
-                    request_id=request_id,
+                        chat_id=chat_id,
+                        role="user",
+                        content=incoming.message,
+                        model_key=model_key,
+                        request_id=request_id,
                     )
-                
                 except HTTPStatusError as e:
                     event = ErrorEvent(
                         request_id=request_id,
@@ -95,89 +202,97 @@ async def chat_websocket(websocket: WebSocket):
                     )
                     await websocket.send_json(event.model_dump())
                     continue
-    
+
+                generated_title = await maybe_generate_title(
+                    chat_id=chat_id,
+                    user_message=incoming.message,
+                    model_key=model_key,
+                )
+
                 ack_event = ServerAckEvent(
                     request_id=request_id,
                     message="Message received."
                 )
                 await websocket.send_json(ack_event.model_dump())
-                
+
                 loading_event = StateEvent(
                     request_id=request_id,
-                    state = "loading_model",
+                    state="loading_model",
                     message="Loading model..."
                 )
                 await websocket.send_json(loading_event.model_dump())
-                
-                model_input = ModelInput(
-                    model_key=model_key,
-                    messages=[
-                        ChatMessage(
-                            role="system",
-                            content="You are a helpful agricultural extension chatbot.",
-                        ),
-                        ChatMessage(
-                            role="user",
-                            content=incoming.message,
-                        ),
-                    ],
-                    max_new_tokens=incoming.max_new_tokens,
-                    temperature=incoming.temperature,
-                    request_id=request_id,
-                )
-                
+
                 thinking_event = StateEvent(
                     request_id=request_id,
                     state="thinking",
                     message="Thinking...",
                 )
-                
                 await websocket.send_json(thinking_event.model_dump())
-                
-                model_output = await get_model_response(model_input)
-                
+
+                # Cancellation on disconnect - wraps the HTTP call to
+                # model-service, which builds context internally
+                generation_task = asyncio.create_task(
+                    get_model_response(
+                        chat_id=chat_id,
+                        current_message=incoming.message,
+                        model_key=model_key,
+                        request_id=request_id,
+                        max_new_tokens=incoming.max_new_tokens,
+                        temperature=incoming.temperature,
+                        system_prompt=SYSTEM_PROMPT,
+                    )
+                )
+
+                try:
+                    model_output = await generation_task
+                except asyncio.CancelledError:
+                    print(f"[GENERATION CANCELLED] Client disconnected mid-generation for request_id: {request_id}")
+                    generation_task = None
+                    continue
+
+                generation_task = None
+
                 if model_output.status == "success":
                     assistant_message_record = None
-                    if chat_id is not None:
-                        try:
-                            assistant_message_record = await save_chat_message(
-                                chat_id=chat_id,
-                                role="assistant",
-                                content=model_output.text,
-                                model_key=model_output.model_key,
-                                request_id=request_id,
-                                input_tokens=model_output.input_tokens,
-                                output_tokens=model_output.output_tokens,
-                                latency_ms=model_output.latency_ms,
-                            )
-                        except HTTPStatusError as e:
-                            event = ErrorEvent(
-                                request_id=request_id,
-                                message="Model generated a response, but failed to save assistant message.",
-                                model_key=model_output.model_key,
-                                latency_ms=model_output.latency_ms,
-                                chat_id=chat_id,
-                                error=f"API service returned {e.response.status_code}: {e.response.text}",
-                            )
-                            await websocket.send_json(event.model_dump())
-                            continue
-                    
+                    try:
+                        assistant_message_record = await save_chat_message(
+                            chat_id=chat_id,
+                            role="assistant",
+                            content=model_output.text,
+                            model_key=model_output.model_key,
+                            request_id=request_id,
+                            input_tokens=model_output.input_tokens,
+                            output_tokens=model_output.output_tokens,
+                            latency_ms=model_output.latency_ms,
+                        )
+                    except HTTPStatusError as e:
+                        event = ErrorEvent(
+                            request_id=request_id,
+                            message="Model generated a response, but failed to save assistant message.",
+                            model_key=model_output.model_key,
+                            latency_ms=model_output.latency_ms,
+                            chat_id=chat_id,
+                            error=f"API service returned {e.response.status_code}: {e.response.text}",
+                        )
+                        await websocket.send_json(event.model_dump())
+                        continue
+
                     response_event = BotResponseEvent(
-                    request_id=request_id,
-                    status="success",
-                    message=model_output.text,
-                    model_key=model_output.model_key,
-                    input_tokens=model_output.input_tokens,
-                    output_tokens=model_output.output_tokens,
-                    latency_ms=model_output.latency_ms,
-                    error=model_output.error,
-                    chat_id=chat_id,
-                    user_message_id=user_message_record["id"] if user_message_record else None,
-                    assistant_message_id=assistant_message_record["id"] if assistant_message_record else None,
+                        request_id=request_id,
+                        status="success",
+                        message=model_output.text,
+                        model_key=model_output.model_key,
+                        input_tokens=model_output.input_tokens,
+                        output_tokens=model_output.output_tokens,
+                        latency_ms=model_output.latency_ms,
+                        error=model_output.error,
+                        chat_id=chat_id,
+                        user_message_id=user_message_record["id"] if user_message_record else None,
+                        assistant_message_id=assistant_message_record["id"] if assistant_message_record else None,
+                        title=generated_title,
                     )
-                    
                     await websocket.send_json(response_event.model_dump())
-                
+
                 else:
                     await websocket.send_json({
                         "type": "error",
@@ -188,10 +303,9 @@ async def chat_websocket(websocket: WebSocket):
                         "latency_ms": model_output.latency_ms,
                         "error": model_output.error,
                     })
-            
+
             except ValidationError as e:
                 request_id = data.get("request_id", str(uuid.uuid4()))
-
                 event = ErrorEvent(
                     request_id=request_id,
                     message="Invalid WebSocket request format.",
@@ -201,7 +315,6 @@ async def chat_websocket(websocket: WebSocket):
 
             except Exception as e:
                 request_id = data.get("request_id", str(uuid.uuid4()))
-
                 event = ErrorEvent(
                     request_id=request_id,
                     message="Unexpected backend error.",
@@ -209,6 +322,8 @@ async def chat_websocket(websocket: WebSocket):
                 )
                 await websocket.send_json(event.model_dump())
 
-            
     except WebSocketDisconnect:
+        if generation_task and not generation_task.done():
+            generation_task.cancel()
+            print(f"[DISCONNECT] Cancelled in-progress generation task")
         print("Client disconnected")
