@@ -2,48 +2,96 @@ import json
 import time
 from collections import defaultdict
 from typing import Optional
+import logging
+import time
+from collections import Counter
+from threading import Lock
+from typing import Any, Optional
 
 SERVICE_NAME = "api-service"
+
+logger = logging.getLogger("extension_bot")
+logging.basicConfig(level=logging.INFO)
+
+_COUNTERS: Counter[str] = Counter()
+_LATENCY_SUMS: Counter[str] = Counter()
+_LATENCY_COUNTS: Counter[str] = Counter()
+_LOCK = Lock()
 
 _error_counts_by_stage: dict[str, int] = defaultdict(int)
 _error_counts_total: int = 0
 
+def log_event(*args, **kwargs) -> None:
+    """
+    Supports both call styles:
 
-def log_event(
-    request_id: Optional[str],
-    event: str,
-    message: str,
-    error_code: Optional[str] = None,
-    error: Optional[str] = None,
-    extra: Optional[dict] = None,
-    chat_id: Optional[int] = None,
-    model_key: Optional[str] = None,
-    status: str = "info",
-    latency_ms: Optional[float] = None,
-):
+    Old style:
+        log_event(request_id, event, message, error_code=..., extra=...)
+
+    New style:
+        log_event(event, service=..., request_id=..., error_type=..., table=...)
+    """
+
+    # Old style: log_event(request_id, event, message, ...)
+    if len(args) >= 3:
+        request_id = args[0]
+        event = args[1]
+        message = args[2]
+
+    # New style: log_event(event, service=..., request_id=..., ...)
+    elif len(args) == 1:
+        event = args[0]
+        request_id = kwargs.pop("request_id", None)
+        message = kwargs.pop("message", None)
+
+    else:
+        raise TypeError("log_event requires either (request_id, event, message) or (event, ...)")
+
+    service = kwargs.pop("service", SERVICE_NAME)
+    chat_id = kwargs.pop("chat_id", None)
+    model_key = kwargs.pop("model_key", None)
+    status = kwargs.pop("status", "info")
+    error_code = kwargs.pop("error_code", None)
+    error_type = kwargs.pop("error_type", None)
+    error = kwargs.pop("error", None)
+    latency_ms = kwargs.pop("latency_ms", None)
+    extra = kwargs.pop("extra", None)
+
     entry = {
         "ts": time.time(),
-        "service": SERVICE_NAME,
+        "service": service,
         "event": event,
         "request_id": request_id,
         "message": message,
         "status": status,
     }
-    
+
     if chat_id is not None:
         entry["chat_id"] = chat_id
     if model_key is not None:
         entry["model_key"] = model_key
     if error_code is not None:
         entry["error_code"] = error_code
+    if error_type is not None:
+        entry["error_type"] = error_type
     if error is not None:
         entry["error"] = error
     if latency_ms is not None:
         entry["latency_ms"] = latency_ms
+
     if extra:
         entry.update(extra)
- 
-    print(json.dumps(entry))
+
+    # Supports newer call fields like table="messages", operation="insert"
+    if kwargs:
+        entry.update(kwargs)
+
+    try:
+        logger.info(json.dumps(entry, default=str))
+    except NameError:
+        print(json.dumps(entry, default=str))
+
+
 
 
 def record_error(stage: str, error_code: Optional[str] = None):
@@ -52,9 +100,41 @@ def record_error(stage: str, error_code: Optional[str] = None):
     _error_counts_by_stage[stage] += 1
 
 
-def get_metrics() -> dict:
-    return {
-        "service": SERVICE_NAME,
-        "error_count_total": _error_counts_total,
-        "error_count_by_stage": dict(_error_counts_by_stage),
-    }
+
+def elapsed_ms(start_time: float) -> float:
+    return round((time.perf_counter() - start_time) * 1000, 2)
+
+
+def _label_key(metric: str, labels: dict[str, Any]) -> str:
+    if not labels:
+        return metric
+    label_part = ",".join(f"{k}={v}" for k, v in sorted(labels.items()))
+    return f"{metric}|{label_part}"
+
+
+def incr(metric: str, **labels: Any) -> None:
+    key = _label_key(metric, labels)
+    with _LOCK:
+        _COUNTERS[key] += 1
+
+
+def observe_latency(metric: str, latency_ms: float, **labels: Any) -> None:
+    key = _label_key(metric, labels)
+    with _LOCK:
+        _LATENCY_SUMS[key] += latency_ms
+        _LATENCY_COUNTS[key] += 1
+
+def metrics_snapshot() -> dict[str, Any]:
+    with _LOCK:
+        return {
+            "service": SERVICE_NAME,
+            "error_count_total": _error_counts_total,
+            "error_count_by_stage": dict(_error_counts_by_stage),
+            "counters": dict(_COUNTERS),
+            "latency_sums_ms": dict(_LATENCY_SUMS),
+            "latency_counts": dict(_LATENCY_COUNTS),
+        }
+
+
+def get_metrics() -> dict[str, Any]:
+    return metrics_snapshot()

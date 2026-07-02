@@ -57,6 +57,15 @@ Verified local end-to-end flow: frontend login, chat creation, WebSocket connect
 * Removed unnecessary `torch` and `transformers` dependencies from `websocket-service`.
 * Fixed WebSocket model error handling so `latency_ms` is always a valid number.
 
+## [2026.07.01] (Amrithaa)
+
+### Added
+* Added end-to-end latency in the WebSocket route
+* ⁠Added a tiny `instrumentation.py` helper to each service
+* ⁠Added end-to-end latency in the WebSocket route
+* Added DB read vs DB write failures in API service + logged
+* ⁠Add model load failure logging and model generation failure logging in model service
+* /metrics-lite endpoint to each service for local testing
 
 ## [2026.06.26] (Amrithaa)
 

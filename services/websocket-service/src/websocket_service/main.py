@@ -22,7 +22,19 @@ from websocket_service.api_client import (
 )
 from websocket_service.websocket_auth import verify_token
 from websocket_service.jwt_utils import username_from_token
-from websocket_service.instrumentation import log_event, record_error, record_disconnect, get_metrics
+from websocket_service.instrumentation import (
+    elapsed_ms,
+    incr,
+    log_event,
+    observe_latency,
+    record_error,
+    record_disconnect,
+    metrics_snapshot,
+)
+
+import time
+
+SERVICE_NAME = "websocket-service"
 
 app = FastAPI(title="Extension Bot Websocket Service")
 app.include_router(health_router)
@@ -31,6 +43,12 @@ DEFAULT_CHAT_TITLE = "New Chat"
 SYSTEM_PROMPT = "You are a helpful agricultural extension chatbot."
 
 
+
+@app.get("/metrics-lite")
+def metrics_lite():
+    return metrics_snapshot()
+
+# /model endpoint
 @app.get("/models")
 def list_models():
     return {
@@ -44,11 +62,6 @@ def list_models():
             for key, config in MODELS.items()
         },
     }
-
-
-@app.get("/metrics-lite")
-def metrics_lite():
-    return get_metrics()
 
 
 async def generate_title(user_message: str, model_key: str) -> str:
@@ -99,21 +112,35 @@ async def maybe_generate_title(
 
     return generated_title
 
-
 @app.websocket("/ws/chat")
 async def chat_websocket(websocket: WebSocket):
     await websocket.accept()
 
-    # Tracks which stage we're in at any point, so if a disconnect
-    # happens, we know exactly where in the lifecycle it occurred.
     current_stage = "connecting"
+    generation_task = None
+    request_start_time = None
+    request_id = None
+    model_key = None
+    chat_id = None
 
     # --- AUTH CHECK ---
     token = websocket.query_params.get("token")
 
     if not token:
-        log_event(None, "auth", "No token provided, closing connection", error_code="AUTH_REQUIRED")
+        log_event(
+            None,
+            "auth",
+            "No token provided, closing connection",
+            error_code="AUTH_REQUIRED",
+        )
         record_error("auth", "AUTH_REQUIRED")
+        incr(
+            "chat_request_error_count",
+            service=SERVICE_NAME,
+            stage="auth",
+            error_type="AUTH_REQUIRED",
+        )
+
         error_event = ErrorEvent(
             request_id=str(uuid.uuid4()),
             message="Authentication required.",
@@ -126,9 +153,22 @@ async def chat_websocket(websocket: WebSocket):
 
     try:
         await verify_token(token)
+
     except ValueError as e:
-        log_event(None, "auth", f"Token verification failed: {e}", error_code="AUTH_INVALID")
+        log_event(
+            None,
+            "auth",
+            f"Token verification failed: {e}",
+            error_code="AUTH_INVALID",
+        )
         record_error("auth", "AUTH_INVALID")
+        incr(
+            "chat_request_error_count",
+            service=SERVICE_NAME,
+            stage="auth",
+            error_type=type(e).__name__,
+        )
+
         error_event = ErrorEvent(
             request_id=str(uuid.uuid4()),
             message="Invalid or expired session. Please log in again.",
@@ -145,9 +185,22 @@ async def chat_websocket(websocket: WebSocket):
     try:
         user_id = await resolve_user_id(username)
         log_event(None, "auth", f"Resolved user_id: {user_id}")
+
     except Exception as e:
-        log_event(None, "auth", f"Failed to resolve user_id: {e}", error_code="INVALID_USERNAME")
+        log_event(
+            None,
+            "auth",
+            f"Failed to resolve user_id: {e}",
+            error_code="INVALID_USERNAME",
+        )
         record_error("auth", "INVALID_USERNAME")
+        incr(
+            "chat_request_error_count",
+            service=SERVICE_NAME,
+            stage="auth",
+            error_type=type(e).__name__,
+        )
+
         error_event = ErrorEvent(
             request_id=str(uuid.uuid4()),
             message="Unable to verify the current user.",
@@ -157,30 +210,71 @@ async def chat_websocket(websocket: WebSocket):
         await websocket.send_json(error_event.model_dump())
         await websocket.close()
         return
+
     # --- END AUTH CHECK ---
     current_stage = "waiting_for_message"
 
     try:
         while True:
-            data = await websocket.receive_json()
+            request_start_time = time.perf_counter()
+            request_id = None
+            model_key = None
+            chat_id = None
+            data = {}
 
             try:
+                current_stage = "receiving_message"
+                data = await websocket.receive_json()
+
                 incoming = IncomingChatMessage(**data)
                 chat_id = incoming.chat_id
                 request_id = incoming.request_id or str(uuid.uuid4())
                 model_key = incoming.model_key or DEFAULT_MODEL
 
-                log_event(request_id, "received", f"Received model_key: {model_key}")
+                log_event(
+                    request_id,
+                    "received",
+                    f"Received model_key: {model_key}",
+                    chat_id=chat_id,
+                    model_key=model_key,
+                )
+
+                log_event(
+                    "chat_request_received",
+                    service=SERVICE_NAME,
+                    request_id=request_id,
+                    chat_id=chat_id,
+                    model_key=model_key,
+                    status="info",
+                )
 
                 if not incoming.message.strip():
-                    log_event(request_id, "validation", "Empty user message", error_code="EMPTY_MESSAGE")
+                    end_to_end_ms = elapsed_ms(request_start_time)
+
+                    log_event(
+                        request_id,
+                        "validation",
+                        "Empty user message",
+                        error_code="EMPTY_MESSAGE",
+                        chat_id=chat_id,
+                        model_key=model_key,
+                        latency_ms=end_to_end_ms,
+                    )
                     record_error("validation", "EMPTY_MESSAGE")
+                    incr(
+                        "chat_request_error_count",
+                        service=SERVICE_NAME,
+                        stage="validation",
+                        error_type="EMPTY_MESSAGE",
+                    )
+
                     event = ErrorEvent(
                         request_id=request_id,
                         message="Empty user message.",
                         model_key=model_key,
                         error="Message cannot be empty.",
                         error_code="EMPTY_MESSAGE",
+                        latency_ms=end_to_end_ms,
                     )
                     await websocket.send_json(event.model_dump())
                     continue
@@ -189,12 +283,13 @@ async def chat_websocket(websocket: WebSocket):
                 chat_id = await ensure_chat_id(
                     chat_id=incoming.chat_id,
                     user_id=user_id,
-                    selected_model=incoming.model_key,
+                    selected_model=model_key,
                     first_message=incoming.message,
                 )
 
                 current_stage = "saving_user_message"
                 user_message_record = None
+
                 try:
                     user_message_record = await save_chat_message(
                         chat_id=chat_id,
@@ -203,41 +298,50 @@ async def chat_websocket(websocket: WebSocket):
                         model_key=model_key,
                         request_id=request_id,
                     )
+
                 except HTTPStatusError as e:
+                    end_to_end_ms = elapsed_ms(request_start_time)
+
                     log_event(
-                        request_id, "saving_user_message",
+                        request_id,
+                        "saving_user_message",
                         f"Failed to save user message: {e}",
-                        error_code="API_SERVICE_UNAVAILABLE",
+                        error_code="USER_SAVE_FAILED",
+                        chat_id=chat_id,
+                        model_key=model_key,
+                        latency_ms=end_to_end_ms,
                     )
-                    record_error("saving_user_message", "API_SERVICE_UNAVAILABLE")
+                    record_error("saving_user_message", "USER_SAVE_FAILED")
+                    incr(
+                        "chat_request_error_count",
+                        service=SERVICE_NAME,
+                        stage="saving_user_message",
+                        error_type=type(e).__name__,
+                    )
+
                     event = ErrorEvent(
                         request_id=request_id,
                         message="Failed to save user message.",
                         model_key=model_key,
                         chat_id=chat_id,
+                        latency_ms=end_to_end_ms,
                         error=f"API service returned {e.response.status_code}: {e.response.text}",
-                        error_code="API_SERVICE_UNAVAILABLE",
+                        error_code="USER_SAVE_FAILED",
                     )
                     await websocket.send_json(event.model_dump())
+                    current_stage = "waiting_for_message"
                     continue
-
-                current_stage = "generating_title"
-                generated_title = await maybe_generate_title(
-                    chat_id=chat_id,
-                    user_message=incoming.message,
-                    model_key=model_key,
-                )
 
                 ack_event = ServerAckEvent(
                     request_id=request_id,
-                    message="Message received."
+                    message="Message received.",
                 )
                 await websocket.send_json(ack_event.model_dump())
 
                 loading_event = StateEvent(
                     request_id=request_id,
                     state="loading_model",
-                    message="Loading model..."
+                    message="Loading model...",
                 )
                 await websocket.send_json(loading_event.model_dump())
 
@@ -263,8 +367,15 @@ async def chat_websocket(websocket: WebSocket):
 
                 try:
                     model_output = await generation_task
+
                 except asyncio.CancelledError:
-                    log_event(request_id, "generating", "Generation cancelled, client disconnected mid-generation")
+                    log_event(
+                        request_id,
+                        "generating",
+                        "Generation cancelled, client disconnected mid-generation",
+                        chat_id=chat_id,
+                        model_key=model_key,
+                    )
                     generation_task = None
                     continue
 
@@ -273,6 +384,7 @@ async def chat_websocket(websocket: WebSocket):
                 if model_output.status == "success":
                     current_stage = "saving_assistant_message"
                     assistant_message_record = None
+
                     try:
                         assistant_message_record = await save_chat_message(
                             chat_id=chat_id,
@@ -284,13 +396,30 @@ async def chat_websocket(websocket: WebSocket):
                             output_tokens=model_output.output_tokens,
                             latency_ms=model_output.latency_ms,
                         )
+
                     except HTTPStatusError as e:
+                        end_to_end_ms = elapsed_ms(request_start_time)
+
                         log_event(
-                            request_id, "saving_assistant_message",
+                            request_id,
+                            "saving_assistant_message",
                             f"Failed to save assistant message: {e}",
                             error_code="ASSISTANT_SAVE_FAILED",
+                            chat_id=chat_id,
+                            model_key=model_key,
+                            latency_ms=end_to_end_ms,
                         )
-                        record_error("saving_assistant_message", "ASSISTANT_SAVE_FAILED")
+                        record_error(
+                            "saving_assistant_message",
+                            "ASSISTANT_SAVE_FAILED",
+                        )
+                        incr(
+                            "chat_request_error_count",
+                            service=SERVICE_NAME,
+                            stage="saving_assistant_message",
+                            error_type=type(e).__name__,
+                        )
+
                         event = ErrorEvent(
                             request_id=request_id,
                             message="Model generated a response, but failed to save assistant message.",
@@ -304,10 +433,42 @@ async def chat_websocket(websocket: WebSocket):
                         current_stage = "waiting_for_message"
                         continue
 
+                    generated_title = await maybe_generate_title(
+                        chat_id=chat_id,
+                        user_message=incoming.message,
+                        model_key=model_key,
+                    )
+
+                    end_to_end_ms = elapsed_ms(request_start_time)
+
+                    observe_latency(
+                        "end_to_end_latency_ms",
+                        end_to_end_ms,
+                        service=SERVICE_NAME,
+                        model_key=model_key,
+                        result="success",
+                    )
+
                     log_event(
-                        request_id, "complete",
+                        request_id,
+                        "complete",
                         "Response generated and saved successfully",
-                        extra={"latency_ms": model_output.latency_ms},
+                        chat_id=chat_id,
+                        model_key=model_key,
+                        extra={
+                            "latency_ms": model_output.latency_ms,
+                            "end_to_end_ms": end_to_end_ms,
+                        },
+                    )
+
+                    log_event(
+                        "chat_request_completed",
+                        service=SERVICE_NAME,
+                        request_id=request_id,
+                        chat_id=chat_id,
+                        model_key=model_key,
+                        status="success",
+                        latency_ms=end_to_end_ms,
                     )
 
                     response_event = BotResponseEvent(
@@ -327,52 +488,159 @@ async def chat_websocket(websocket: WebSocket):
                     await websocket.send_json(response_event.model_dump())
 
                 else:
+                    end_to_end_ms = elapsed_ms(request_start_time)
+
+                    observe_latency(
+                        "end_to_end_latency_ms",
+                        end_to_end_ms,
+                        service=SERVICE_NAME,
+                        model_key=model_key,
+                        result="error",
+                    )
+
                     log_event(
-                        request_id, "generating",
+                        request_id,
+                        "generating",
                         "Model generation failed",
                         error_code="GENERATION_FAILED",
+                        chat_id=chat_id,
+                        model_key=model_key,
+                        latency_ms=end_to_end_ms,
                     )
                     record_error("generating", "GENERATION_FAILED")
-                    await websocket.send_json({
-                        "type": "error",
-                        "request_id": request_id,
-                        "status": model_output.status,
-                        "message": "Model generation failed.",
-                        "model_key": model_output.model_key,
-                        "latency_ms": model_output.latency_ms,
-                        "error": model_output.error,
-                        "error_code": "GENERATION_FAILED",
-                    })
+                    incr(
+                        "chat_request_error_count",
+                        service=SERVICE_NAME,
+                        stage="generating",
+                        error_type="GENERATION_FAILED",
+                    )
+
+                    await websocket.send_json(
+                        {
+                            "type": "error",
+                            "request_id": request_id,
+                            "status": model_output.status,
+                            "message": "Model generation failed.",
+                            "model_key": model_output.model_key,
+                            "latency_ms": model_output.latency_ms,
+                            "chat_id": chat_id,
+                            "error": model_output.error,
+                            "error_code": "GENERATION_FAILED",
+                        }
+                    )
 
                 current_stage = "waiting_for_message"
 
             except ValidationError as e:
                 request_id = data.get("request_id", str(uuid.uuid4()))
-                log_event(request_id, "validation", f"Invalid WebSocket request format: {e}", error_code="INVALID_REQUEST")
+                end_to_end_ms = elapsed_ms(request_start_time)
+
+                observe_latency(
+                    "end_to_end_latency_ms",
+                    end_to_end_ms,
+                    service=SERVICE_NAME,
+                    model_key=model_key or "unknown",
+                    result="error",
+                )
+
+                log_event(
+                    request_id,
+                    "validation",
+                    f"Invalid WebSocket request format: {e}",
+                    error_code="INVALID_REQUEST",
+                    chat_id=chat_id,
+                    model_key=model_key,
+                    latency_ms=end_to_end_ms,
+                )
                 record_error("validation", "INVALID_REQUEST")
+                incr(
+                    "chat_request_error_count",
+                    service=SERVICE_NAME,
+                    stage="validation",
+                    error_type=type(e).__name__,
+                )
+
                 event = ErrorEvent(
                     request_id=request_id,
                     message="Invalid WebSocket request format.",
                     error=str(e),
                     error_code="INVALID_REQUEST",
+                    latency_ms=end_to_end_ms,
                 )
                 await websocket.send_json(event.model_dump())
 
             except Exception as e:
                 request_id = data.get("request_id", str(uuid.uuid4()))
-                log_event(request_id, current_stage, f"Unexpected backend error: {e}", error_code="INTERNAL_ERROR")
+                end_to_end_ms = elapsed_ms(request_start_time)
+
+                observe_latency(
+                    "end_to_end_latency_ms",
+                    end_to_end_ms,
+                    service=SERVICE_NAME,
+                    model_key=model_key or "unknown",
+                    result="error",
+                )
+
+                log_event(
+                    request_id,
+                    current_stage,
+                    f"Unexpected backend error: {e}",
+                    error_code="INTERNAL_ERROR",
+                    chat_id=chat_id,
+                    model_key=model_key,
+                    latency_ms=end_to_end_ms,
+                )
                 record_error(current_stage, "INTERNAL_ERROR")
+                incr(
+                    "chat_request_error_count",
+                    service=SERVICE_NAME,
+                    stage=current_stage,
+                    error_type=type(e).__name__,
+                )
+
                 event = ErrorEvent(
                     request_id=request_id,
                     message="Unexpected backend error.",
                     error=str(e),
                     error_code="INTERNAL_ERROR",
+                    latency_ms=end_to_end_ms,
+                    chat_id=chat_id,
+                    model_key=model_key,
                 )
                 await websocket.send_json(event.model_dump())
 
     except WebSocketDisconnect:
         record_disconnect(current_stage)
-        log_event(None, current_stage, f"Client disconnected during stage: {current_stage}")
+        incr(
+            "websocket_disconnect_count",
+            service=SERVICE_NAME,
+            stage=current_stage,
+        )
+
+        log_event(
+            None,
+            current_stage,
+            f"Client disconnected during stage: {current_stage}",
+            chat_id=chat_id,
+            model_key=model_key,
+        )
+
+        log_event(
+            "websocket_disconnected",
+            service=SERVICE_NAME,
+            request_id=request_id,
+            chat_id=chat_id,
+            model_key=model_key,
+            status="error",
+            error_type="client_disconnected",
+        )
+
         if generation_task and not generation_task.done():
             generation_task.cancel()
-            log_event(None, "generating", "Cancelled in-progress generation task due to disconnect")
+            log_event(
+                None,
+                "generating",
+                "Cancelled in-progress generation task due to disconnect",
+                chat_id=chat_id,
+                model_key=model_key,
+            )
