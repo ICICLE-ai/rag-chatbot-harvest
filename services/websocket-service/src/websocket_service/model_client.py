@@ -1,9 +1,9 @@
 import os
-from typing import Any
+from typing import Any, Optional
 
 import httpx
 
-from websocket_service.schemas import ModelInput, ModelOutput
+from websocket_service.schemas import ModelOutput
 
 
 MODEL_SERVICE_URL = os.getenv("MODEL_SERVICE_URL", "http://127.0.0.1:8002")
@@ -34,17 +34,24 @@ MODELS = {
 }
 
 
-async def get_model_response(model_input: ModelInput) -> ModelOutput:
+async def get_model_response(
+    chat_id: Optional[int],
+    current_message: str,
+    model_key: str,
+    request_id: str,
+    max_new_tokens: int = 512,
+    temperature: float = 0.7,
+    system_prompt: str = "You are a helpful agricultural extension chatbot.",
+) -> ModelOutput:
     payload = {
-        "request_id": model_input.request_id,
-        "model_key": model_input.model_key,
-        "messages": [
-            message.model_dump()
-            for message in model_input.messages
-        ],
+        "request_id": request_id,
+        "model_key": model_key,
+        "chat_id": chat_id,
+        "current_message": current_message,
+        "system_prompt": system_prompt,
         "generation_config": {
-            "max_new_tokens": model_input.max_new_tokens,
-            "temperature": model_input.temperature,
+            "max_new_tokens": max_new_tokens,
+            "temperature": temperature,
         },
     }
 
@@ -61,7 +68,7 @@ async def get_model_response(model_input: ModelInput) -> ModelOutput:
 
         return ModelOutput(
             text=data.get("text", ""),
-            model_key=data.get("model_key", model_input.model_key),
+            model_key=data.get("model_key", model_key),
             input_tokens=usage.get("input_tokens"),
             output_tokens=usage.get("output_tokens"),
             latency_ms=data.get("latency_ms"),
@@ -73,7 +80,7 @@ async def get_model_response(model_input: ModelInput) -> ModelOutput:
     except Exception as e:
         return ModelOutput(
             text="",
-            model_key=model_input.model_key,
+            model_key=model_key,
             input_tokens=0,
             output_tokens=0,
             latency_ms=None,

@@ -7,7 +7,7 @@ class IncomingChatMessage(BaseModel):
     chat_id: Optional[int] = None
     message: str
     model_key: str
-    max_new_tokens: int = 40
+    max_new_tokens: int = 512
     temperature: float = 0.7
 
 
@@ -38,6 +38,7 @@ class BotResponseEvent(BaseModel):
     chat_id: Optional[int] = None
     user_message_id: Optional[int] = None
     assistant_message_id: Optional[int] = None
+    title: Optional[str] = None
 
 
 class ErrorEvent(BaseModel):
@@ -49,17 +50,18 @@ class ErrorEvent(BaseModel):
     latency_ms: Optional[float] = None
     error: Optional[str] = None
     chat_id: Optional[int] = None
-    
-    
+    error_code: Optional[str] = None
+
+
 class ChatMessage(BaseModel):
     role: Literal["system", "user", "assistant"]
     content: str
-      
+
 
 class ModelInput(BaseModel):
     model_key: str
     messages: list[ChatMessage]
-    max_new_tokens: int = 40
+    max_new_tokens: int = 512
     temperature: float = 0.7
     request_id: str
 

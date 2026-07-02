@@ -2,4 +2,4 @@
 
 set -e
 
-exec uvicorn api_service.main:app --host 0.0.0.0 --port "${PORT:-8001}"
+exec uvicorn api_service.main:app --host 0.0.0.0 --port "${PORT:-8000}"

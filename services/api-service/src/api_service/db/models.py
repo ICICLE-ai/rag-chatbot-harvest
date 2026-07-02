@@ -32,7 +32,6 @@ class Message(SQLModel, table=True):
 
     id: Optional[int] = Field(default=None, primary_key=True)
     chat_id: int = Field(foreign_key="chat_sessions.id")
-    sequence_number: int
     role: str
     content: str
     status: str = "complete"
