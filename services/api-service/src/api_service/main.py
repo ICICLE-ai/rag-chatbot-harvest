@@ -15,6 +15,7 @@ from api_service.instrumentation import get_metrics
 from api_service.api.context_builder import router as context_router
 
 FRONTEND_URL = os.getenv("FRONTEND_URL", "http://localhost:8081")
+from api_service.instrumentation import metrics_snapshot
 
 app = FastAPI(title="Extension Bot API Service")
 
@@ -37,6 +38,10 @@ app.add_middleware(
     max_age=14 * 24 * 3600,
 )
 
+
+@app.get("/metrics-lite")
+def metrics_lite():
+    return metrics_snapshot()
 
 @app.on_event("startup")
 def on_startup():
