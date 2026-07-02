@@ -176,7 +176,7 @@ def get_messages(
         log_event(
             "db_read_failed",
             service=SERVICE_NAME,
-            # request_id=request_id,
+            request_id=Message.request_id,
             chat_id=chat_id,
             status="error",
             error_type=type(exc).__name__,
