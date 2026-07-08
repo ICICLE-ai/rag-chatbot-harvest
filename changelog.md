@@ -3,6 +3,30 @@
 All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
+## [2026.07.08] (Amrithaa)
+
+### Updated
+* Removed reliance on hidden .env-only config for reviewable deployment settings. Secrets are referenced through Kubernetes Secret keys instead of being hardcoded.
+* Updated Docker Compose and root Dockerfile to build tagged local images for API, WebSocket, model-service, and frontend (new).
+* Fixed WebSocket/model response handling so latency_ms is always initialized safely and stale timeout/error paths no longer break generation responses.
+
+### Validated
+Verified local end-to-end flow: frontend login, chat creation, WebSocket connection, model response, and persisted chat history.
+
+## [2026.07.07] (Amrithaa)
+
+### Added
+
+* Added `env_file: .env` support for `api-service` so local Tapis OAuth config loads correctly in Docker.
+* Added `.dockerignore` rules to keep frontend/generated files out of Docker build context.
+
+### Updated
+
+* Fixed API chat/user routes returning 500s by correcting SQLModel CRUD query handling.
+* Updated local frontend/API/WebSocket envs for Docker ports `18000` and `18001`.
+* Removed unnecessary `torch` and `transformers` dependencies from `websocket-service`.
+* Fixed WebSocket model error handling so `latency_ms` is always a valid number.
+
 
 ## [2026.06.26] (Amrithaa)
 
@@ -42,10 +66,36 @@ All notable changes to this project will be documented in this file.
 * Added WebSocket-side handling for messages with `chat_id = null`.
 * Added API client logic to create a new chat session through `POST /chats`.
 * Reused the returned `chat_id` when saving the user and assistant messages. New chat flows return a real `chat_id` so follow-up messages can stay under the same conversation.
+* Added Docker support for the existing backend stack.
+* Added Docker Compose for:
+  * `postgres`
+  * `api-service`
+  * `websocket-service`
+* Added Docker environment configuration for service startup.
+* Added container networking between backend services.
+* Added Docker-based Postgres setup with persistent volume support.
+* Added Docker Compose health dependency handling for Postgres startup.
+* Added host port mappings for local Docker testing.
+* Added `.dockerignore` rules to avoid copying unnecessary local files and virtual environments into service images.
 
-## Updated
+### Updated
 
 * Removed Python cache files from Git tracking
+* Updated backend services to run through Docker using Python 3.13.
+* Updated API service configuration to read `DATABASE_URL` from the environment.
+* Updated WebSocket service configuration to read `API_SERVICE_URL` from the environment.
+* Updated service-to-service communication so:
+  * `api-service` connects to Postgres using the Docker hostname `postgres`
+  * `websocket-service` connects to the API service using `http://api-service:8000`
+* Updated dependency files so required runtime packages are available inside containers.
+
+### Validated
+
+* Docker builds the API and WebSocket service images successfully.
+* Postgres starts successfully through Docker Compose.
+* API and WebSocket service starts successfully in Docker.
+* `/health` works for the API & WebSocket service.
+* WebSocket test client can connect to the containerized WebSocket service and return a model response in the Dockerized backend setup.
 
 ## [2026.06.23] (Amrithaa)
 

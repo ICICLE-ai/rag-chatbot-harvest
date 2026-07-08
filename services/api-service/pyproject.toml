@@ -10,4 +10,6 @@ dependencies = [
     "pydantic",
     "python-dotenv",
     "sqlmodel>=0.0.39",
+    "itsdangerous>=2.2.0",
+    "httpx>=0.28.1",
 ]
