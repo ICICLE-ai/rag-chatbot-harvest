@@ -1,4 +1,30 @@
-FROM python:3.13-slim
+FROM node:20-alpine AS frontend-build
+
+WORKDIR /app
+
+COPY frontend/package*.json ./
+RUN npm install
+
+COPY frontend/ ./
+
+ARG EXPO_PUBLIC_API_BASE_URL
+ARG EXPO_PUBLIC_WS_BASE_URL
+
+ENV EXPO_PUBLIC_API_BASE_URL=${EXPO_PUBLIC_API_BASE_URL}
+ENV EXPO_PUBLIC_WS_BASE_URL=${EXPO_PUBLIC_WS_BASE_URL}
+
+RUN npx expo export --platform web
+
+
+FROM nginx:alpine AS frontend
+
+COPY --from=frontend-build /app/dist /usr/share/nginx/html
+
+EXPOSE 80
+
+CMD ["nginx", "-g", "daemon off;"]
+
+FROM python:3.13-slim AS python-service
 
 ENV PYTHONDONTWRITEBYTECODE=1
 ENV PYTHONUNBUFFERED=1

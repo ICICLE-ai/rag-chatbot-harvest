@@ -40,7 +40,7 @@ async def get_model_response(
     current_message: str,
     model_key: str,
     request_id: str,
-    max_new_tokens: int = 512,
+    max_new_tokens: int = 40, #local testing
     temperature: float = 0.7,
     system_prompt: str = "You are a helpful agricultural extension chatbot.",
 ) -> ModelOutput:
@@ -68,30 +68,32 @@ async def get_model_response(
         data: dict[str, Any] = response.json()
         usage = data.get("usage") or {}
         
-        if latency_ms is None:
-            latency_ms = usage.get("latency_ms")
-        if latency_ms is None:
-            latency_ms = (time.perf_counter() - start_time) * 1000
+        response_latency_ms = data.get("latency_ms")
+        if response_latency_ms is None:
+            response_latency_ms = usage.get("latency_ms")
+        if response_latency_ms is None:
+            response_latency_ms = (time.perf_counter() - start_time) * 1000
 
         return ModelOutput(
             text=data.get("text", ""),
             model_key=data.get("model_key", model_key),
             input_tokens=usage.get("input_tokens"),
             output_tokens=usage.get("output_tokens"),
-            latency_ms=data.get("latency_ms"),
+            latency_ms=float(response_latency_ms),
             status=data.get("status", "success"),
             error=data.get("error"),
             finish_reason=None,
         )
 
     except Exception as e:
-        latency_ms = (time.perf_counter() - start_time) * 1000
+        fallback_latency_ms = (time.perf_counter() - start_time) * 1000
+        
         return ModelOutput(
             text="",
             model_key=model_key,
             input_tokens=0,
             output_tokens=0,
-            latency_ms=latency_ms,
+            latency_ms=fallback_latency_ms,
             status="error",
             error=str(e),
             finish_reason="error",

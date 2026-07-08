@@ -3,6 +3,15 @@
 All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
+## [2026.07.08] (Amrithaa)
+
+### Updated
+* Removed reliance on hidden .env-only config for reviewable deployment settings. Secrets are referenced through Kubernetes Secret keys instead of being hardcoded.
+* Updated Docker Compose and root Dockerfile to build tagged local images for API, WebSocket, model-service, and frontend.
+* Fixed WebSocket/model response handling so latency_ms is always initialized safely and stale timeout/error paths no longer break generation responses.
+
+### Validated
+Verified local end-to-end flow: frontend login, chat creation, WebSocket connection, model response, and persisted chat history.
 
 ## [2026.07.07] (Amrithaa)
 

@@ -17,18 +17,27 @@ services:
       retries: 5
 
   api-service:
+    image: harvest-api-service:latest
     build:
       context: .
       dockerfile: Dockerfile
+      target: python-service
       args:
         SERVICE_DIR: services/api-service
         APP_MODULE: api_service.main:app
     container_name: harvest-api-service
-    env_file:
-      - .env
     environment:
       PORT: 8000
       DATABASE_URL: postgresql://harvest_user:harvest_password@postgres:5432/harvest
+
+      APP_BASE_URL: http://localhost:8000
+      TAPIS_CALLBACK_URL: http://localhost:8000/auth/callback
+      TAPIS_BASE_URL: https://icicleai.tapis.io
+      TAPIS_CLIENT_ID: chatbot
+      FRONTEND_URL: http://localhost:8081
+
+      TAPIS_CLIENT_KEY: ${TAPIS_CLIENT_KEY:?TAPIS_CLIENT_KEY is required}
+      APP_SECRET: ${APP_SECRET:?APP_SECRET is required}
     ports:
       - "8000:8000"
     depends_on:
@@ -36,9 +45,11 @@ services:
         condition: service_healthy
 
   websocket-service:
+    image: harvest-websocket-service:latest
     build:
       context: .
       dockerfile: Dockerfile
+      target: python-service
       args:
         SERVICE_DIR: services/websocket-service
         APP_MODULE: websocket_service.main:app
@@ -53,18 +64,38 @@ services:
     depends_on:
       - api-service
       - model-service
+
   model-service:
+    image: harvest-model-service:latest
     build:
       context: .
       dockerfile: Dockerfile
+      target: python-service
       args:
         SERVICE_DIR: services/model-service
         APP_MODULE: model_service.main:app
     container_name: harvest-model-service
     environment:
       PORT: 8002
+      DEFAULT_MODEL: qwen-2.5-1.5b
     ports:
       - "18002:8002"
+    
+  frontend:
+    image: harvest-frontend:latest
+    build:
+      context: .
+      dockerfile: Dockerfile
+      target: frontend
+      args:
+        EXPO_PUBLIC_API_BASE_URL: http://localhost:8000
+        EXPO_PUBLIC_WS_BASE_URL: ws://localhost:18001/ws/chat
+    container_name: harvest-frontend
+    ports:
+      - "8081:80"
+    depends_on:
+      - api-service
+      - websocket-service
 
 volumes:
   postgres_data:
