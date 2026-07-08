@@ -24,11 +24,13 @@ services:
         SERVICE_DIR: services/api-service
         APP_MODULE: api_service.main:app
     container_name: harvest-api-service
+    env_file:
+      - .env
     environment:
       PORT: 8000
       DATABASE_URL: postgresql://harvest_user:harvest_password@postgres:5432/harvest
     ports:
-      - "18000:8000"
+      - "8000:8000"
     depends_on:
       postgres:
         condition: service_healthy

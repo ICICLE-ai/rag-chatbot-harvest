@@ -63,3 +63,17 @@ __pycache__/
 .eggs/
 build/
 dist/
+
+# Frontend generated files
+frontend/node_modules/
+frontend/.expo/
+node_modules/
+.expo/
+
+# Local env files
+.env
+frontend/.env
+
+# Expo generated type files
+frontend/expo-env.d.ts
+frontend/expo-env.ts

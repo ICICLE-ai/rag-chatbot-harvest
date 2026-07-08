@@ -1,5 +1,6 @@
 import os
 from typing import Any, Optional
+import time
 
 import httpx
 
@@ -43,6 +44,7 @@ async def get_model_response(
     temperature: float = 0.7,
     system_prompt: str = "You are a helpful agricultural extension chatbot.",
 ) -> ModelOutput:
+    start_time = time.perf_counter()
     payload = {
         "request_id": request_id,
         "model_key": model_key,
@@ -65,6 +67,11 @@ async def get_model_response(
         response.raise_for_status()
         data: dict[str, Any] = response.json()
         usage = data.get("usage") or {}
+        
+        if latency_ms is None:
+            latency_ms = usage.get("latency_ms")
+        if latency_ms is None:
+            latency_ms = (time.perf_counter() - start_time) * 1000
 
         return ModelOutput(
             text=data.get("text", ""),
@@ -78,12 +85,13 @@ async def get_model_response(
         )
 
     except Exception as e:
+        latency_ms = (time.perf_counter() - start_time) * 1000
         return ModelOutput(
             text="",
             model_key=model_key,
             input_tokens=0,
             output_tokens=0,
-            latency_ms=None,
+            latency_ms=latency_ms,
             status="error",
             error=str(e),
             finish_reason="error",
