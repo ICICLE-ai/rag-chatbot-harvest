@@ -4,6 +4,21 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+## [2026.07.07] (Amrithaa)
+
+### Added
+
+* Added `env_file: .env` support for `api-service` so local Tapis OAuth config loads correctly in Docker.
+* Added `.dockerignore` rules to keep frontend/generated files out of Docker build context.
+
+### Updated
+
+* Fixed API chat/user routes returning 500s by correcting SQLModel CRUD query handling.
+* Updated local frontend/API/WebSocket envs for Docker ports `18000` and `18001`.
+* Removed unnecessary `torch` and `transformers` dependencies from `websocket-service`.
+* Fixed WebSocket model error handling so `latency_ms` is always a valid number.
+
+
 ## [2026.06.26] (Amrithaa)
 
 ### Added
