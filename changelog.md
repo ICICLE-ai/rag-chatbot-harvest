@@ -7,7 +7,7 @@ All notable changes to this project will be documented in this file.
 
 ### Updated
 * Removed reliance on hidden .env-only config for reviewable deployment settings. Secrets are referenced through Kubernetes Secret keys instead of being hardcoded.
-* Updated Docker Compose and root Dockerfile to build tagged local images for API, WebSocket, model-service, and frontend.
+* Updated Docker Compose and root Dockerfile to build tagged local images for API, WebSocket, model-service, and frontend (new).
 * Fixed WebSocket/model response handling so latency_ms is always initialized safely and stale timeout/error paths no longer break generation responses.
 
 ### Validated
