@@ -47,7 +47,15 @@ export function ChatProvider({ children }: { children: ReactNode }) {
   const pendingBotMessageId = useRef<string | null>(null);
   const chatIdRef = useRef<number | null>(null);
 
-  const { userId, token } = useAuth();
+  const { userId, token: initialToken } = useAuth();
+  // Local copy of the token that can be silently updated when
+  // useWebSocket refreshes it, without needing useAuth to re-fetch.
+  const [currentToken, setCurrentToken] = useState<string | null>(initialToken);
+
+  useEffect(() => {
+    setCurrentToken(initialToken);
+  }, [initialToken]);
+
   const { chatId, setChatId, createChatIfNeeded, loadMessageHistory, loadUserChats, resetChat } =
     useChatSession(userId, selectedModel);
 
@@ -83,11 +91,17 @@ export function ChatProvider({ children }: { children: ReactNode }) {
     }
   };
 
+  const handleTokenRefreshed = (newToken: string) => {
+    console.log('[TOKEN REFRESHED] Updating current token');
+    setCurrentToken(newToken);
+  };
+
   const { connectionStatus, reconnectAttempt, verified, reconnect, sendToServer } = useWebSocket(
-    token,
+    currentToken,
     chatId,
     selectedModel,
-    handleIncomingMessage
+    handleIncomingMessage,
+    handleTokenRefreshed
   );
 
   const finalizeBotMessage = (text: string) => {

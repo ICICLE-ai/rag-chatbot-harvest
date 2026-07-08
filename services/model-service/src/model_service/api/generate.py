@@ -3,9 +3,10 @@ import time
 from fastapi import APIRouter
 from pydantic import BaseModel
 
-from model_service.llm import get_model_response
+from model_service.llm import get_model_response, get_adapter
 from model_service.schemas import ChatMessage, ModelInput
-from model_service.context_builder import build_context
+from model_service.token_budget import build_context
+from model_service.instrumentation import log_event, record_error, get_metrics
 
 
 router = APIRouter(tags=["generation"])
@@ -40,12 +41,19 @@ class GenerateResponse(BaseModel):
     error: Optional[str] = None
 
 
+@router.get("/metrics-lite")
+def metrics_lite():
+    return get_metrics()
+
+
 @router.post("/generate", response_model=GenerateResponse)
 async def generate(payload: GenerateRequest):
     start_time = time.perf_counter()
 
     try:
         generation_config = payload.generation_config or GenerationConfig()
+
+        log_event(payload.request_id, "context_building", f"Building context for model {payload.model_key}")
 
         messages = await build_context(
             chat_id=payload.chat_id,
@@ -63,7 +71,22 @@ async def generate(payload: GenerateRequest):
             request_id=payload.request_id,
         )
 
+        log_event(payload.request_id, "generating", f"Generating with {payload.model_key}")
         model_output = await get_model_response(model_input)
+
+        if model_output.status != "success":
+            log_event(
+                payload.request_id, "generating",
+                f"Generation failed: {model_output.error}",
+                error_code="GENERATION_FAILED",
+            )
+            record_error("generating", "GENERATION_FAILED")
+        else:
+            log_event(
+                payload.request_id, "complete",
+                "Generation succeeded",
+                extra={"latency_ms": model_output.latency_ms},
+            )
 
         response_latency_ms = model_output.latency_ms
         if response_latency_ms is None:
@@ -84,6 +107,12 @@ async def generate(payload: GenerateRequest):
 
     except Exception as e:
         latency_ms = (time.perf_counter() - start_time) * 1000
+        log_event(
+            payload.request_id, "generating",
+            f"Unhandled error: {e}",
+            error_code="INTERNAL_ERROR",
+        )
+        record_error("generating", "INTERNAL_ERROR")
 
         return GenerateResponse(
             request_id=payload.request_id,

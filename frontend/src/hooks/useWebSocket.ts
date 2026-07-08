@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 
 const WS_BASE_URL = process.env.EXPO_PUBLIC_WS_BASE_URL || 'ws://localhost:8001/ws/chat';
+const API_BASE_URL = process.env.EXPO_PUBLIC_API_BASE_URL || 'http://localhost:8000';
 const MAX_RECONNECT_ATTEMPTS = 5;
 const RECONNECT_DELAYS = [1000, 2000, 4000, 8000, 16000];
 const REQUEST_TIMEOUT_MS = 5 * 60 * 1000; // 5 minutes
@@ -11,7 +12,8 @@ export function useWebSocket(
   token: string | null,
   chatId: number | null,
   selectedModel: string,
-  onMessage: (text: string, title?: string) => void
+  onMessage: (text: string, title?: string) => void,
+  onTokenRefreshed?: (newToken: string) => void
 ) {
   const [connectionStatus, setConnectionStatus] = useState<ConnectionStatus>('connecting');
   const [reconnectAttempt, setReconnectAttempt] = useState(0);
@@ -23,12 +25,15 @@ export function useWebSocket(
 
   const chatIdRef = useRef<number | null>(chatId);
   const selectedModelRef = useRef<string>(selectedModel);
+  const tokenRef = useRef<string | null>(token);
+  const isRefreshingRef = useRef(false);
 
   const pendingRequestsRef = useRef<Map<string, ReturnType<typeof setTimeout>>>(new Map());
   const timedOutRequestsRef = useRef<Set<string>>(new Set());
 
   useEffect(() => { chatIdRef.current = chatId; }, [chatId]);
   useEffect(() => { selectedModelRef.current = selectedModel; }, [selectedModel]);
+  useEffect(() => { tokenRef.current = token; }, [token]);
 
   useEffect(() => {
     if (token) {
@@ -47,8 +52,45 @@ export function useWebSocket(
     };
   }, [token]);
 
+  const silentlyRefreshToken = async (): Promise<string | null> => {
+    if (isRefreshingRef.current) return null;
+    isRefreshingRef.current = true;
+
+    try {
+      const response = await fetch(`${API_BASE_URL}/auth/refresh`, {
+        method: 'POST',
+        credentials: 'include',
+      });
+
+      if (!response.ok) {
+        console.log('[TOKEN REFRESH] Failed, refresh token likely expired');
+        return null;
+      }
+
+      const data = await response.json();
+      const newToken = data.token as string;
+
+      console.log('[TOKEN REFRESH] Success, got new access token');
+
+      if (typeof localStorage !== 'undefined') {
+        localStorage.setItem('access_token', newToken);
+      }
+
+      tokenRef.current = newToken;
+      onTokenRefreshed?.(newToken);
+
+      return newToken;
+    } catch (error) {
+      console.error('[TOKEN REFRESH] Error:', error);
+      return null;
+    } finally {
+      isRefreshingRef.current = false;
+    }
+  };
+
   const connectWebSocket = (attempt: number = 0) => {
-    if (!token) {
+    const currentToken = tokenRef.current;
+    if (!currentToken) {
       setConnectionStatus('disconnected');
       return;
     }
@@ -57,7 +99,7 @@ export function useWebSocket(
     setConnectionStatus(attempt === 0 ? 'connecting' : 'reconnecting');
     setReconnectAttempt(attempt);
 
-    const ws = new WebSocket(`${WS_BASE_URL}?token=${token}`);
+    const ws = new WebSocket(`${WS_BASE_URL}?token=${currentToken}`);
 
     ws.onopen = () => {
       console.log('[WS] Connected');
@@ -66,7 +108,7 @@ export function useWebSocket(
       setVerified(true);
     };
 
-    ws.onmessage = (event) => {
+    ws.onmessage = async (event) => {
       const raw: string = event.data;
       console.log('[RAW MESSAGE]', raw);
 
@@ -108,9 +150,23 @@ export function useWebSocket(
           onMessage(data.message, data.title ?? undefined);
         }
       } else if (data.type === 'error') {
+        if (data.error_code === 'AUTH_INVALID' || data.error_code === 'AUTH_REQUIRED') {
+          console.log('[AUTH] Token invalid, attempting silent refresh...');
+          const newToken = await silentlyRefreshToken();
+
+          if (newToken) {
+            intentionalCloseRef.current = true;
+            wsRef.current?.close();
+            intentionalCloseRef.current = false;
+            connectWebSocket(0);
+            return;
+          }
+
+          onMessage('Your session has expired. Please log in again.');
+          return;
+        }
+
         const errorMessages: Record<string, string> = {
-          AUTH_REQUIRED: 'Please log in to continue.',
-          AUTH_INVALID: 'Your session has expired. Please log in again.',
           INVALID_USERNAME: 'Unable to verify your account. Please log in again.',
           API_SERVICE_UNAVAILABLE: 'The chat service is temporarily unavailable. Please try again.',
           MODEL_SERVICE_UNAVAILABLE: 'The selected model is temporarily unavailable. Please try again.',

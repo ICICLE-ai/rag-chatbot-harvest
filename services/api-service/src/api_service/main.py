@@ -11,6 +11,8 @@ from api_service.api.preferences import router as preferences_router
 from api_service.api.usage import router as usage_router
 from api_service.api.auth_routes import router as auth_router
 from api_service.config import load_tapis_config, APP_SECRET
+from api_service.instrumentation import get_metrics
+from api_service.api.context_builder import router as context_router
 
 FRONTEND_URL = os.getenv("FRONTEND_URL", "http://localhost:8081")
 
@@ -40,6 +42,9 @@ app.add_middleware(
 def on_startup():
     create_db_and_tables()
 
+@app.get("/metrics-lite")
+def metrics_lite():
+    return get_metrics()
 
 app.include_router(health_router)
 app.include_router(users_router)
@@ -48,3 +53,4 @@ app.include_router(messages_router)
 app.include_router(preferences_router)
 app.include_router(usage_router)
 app.include_router(auth_router)
+app.include_router(context_router)

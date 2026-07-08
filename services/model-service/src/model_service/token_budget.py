@@ -1,3 +1,5 @@
+# services/model-service/src/model_service/token_budget.py
+
 from typing import Optional
 from transformers import AutoTokenizer
 import httpx
@@ -26,25 +28,31 @@ def count_tokens(text: str, model_key: str) -> int:
     return len(tokenizer.encode(text))
 
 
-async def fetch_chat_history(chat_id: int, limit: int = 50) -> Optional[list[dict]]:
+async def fetch_raw_context(chat_id: int, limit: int = 50) -> Optional[dict]:
+    """
+    Fetches everything api-service has gathered for this chat - just
+    message history for now, but this call doesn't need to change
+    even when api-service starts including preferences or RAG results,
+    since it's requesting the whole context object, not just messages.
+    """
     try:
         async with httpx.AsyncClient(timeout=10.0) as client:
             response = await client.get(
-                f"{API_SERVICE_URL}/chats/{chat_id}/messages",
+                f"{API_SERVICE_URL}/chats/{chat_id}/context",
                 params={"limit": limit},
             )
             response.raise_for_status()
             data = response.json()
-            print(f"[CONTEXT] Fetched {len(data)} messages for chat {chat_id}")
-            return data[:-1] if data else []
+            print(f"[CONTEXT] Fetched raw context for chat {chat_id}: {len(data.get('messages', []))} messages")
+            return data
     except httpx.TimeoutException:
-        print(f"[CONTEXT ERROR] Timed out fetching history for chat {chat_id}")
+        print(f"[CONTEXT ERROR] Timed out fetching context for chat {chat_id}")
         return None
     except httpx.HTTPStatusError as e:
-        print(f"[CONTEXT ERROR] HTTP {e.response.status_code} fetching history for chat {chat_id}")
+        print(f"[CONTEXT ERROR] HTTP {e.response.status_code} fetching context for chat {chat_id}")
         return None
     except Exception as e:
-        print(f"[CONTEXT ERROR] Unexpected error fetching history for chat {chat_id}: {e}")
+        print(f"[CONTEXT ERROR] Unexpected error fetching context for chat {chat_id}: {e}")
         return None
 
 
@@ -62,7 +70,10 @@ def build_messages_within_budget(
 
     selected_messages = []
 
-    for msg in history:
+    # Exclude the current message if it's the last one already saved
+    trimmable_history = history[:-1] if history else []
+
+    for msg in trimmable_history:
         msg_tokens = count_tokens(msg["content"], model_key)
         if used_tokens + msg_tokens > token_budget:
             continue
@@ -89,10 +100,10 @@ async def build_context(
             ChatMessage(role="user", content=current_message),
         ]
 
-    history = await fetch_chat_history(chat_id)
+    raw_context = await fetch_raw_context(chat_id)
 
-    if not history:
-        reason = "History fetch failed" if history is None else "Empty history"
+    if not raw_context or not raw_context.get("messages"):
+        reason = "Context fetch failed" if raw_context is None else "Empty history"
         print(f"[CONTEXT] {reason}, sending without history")
         return [
             ChatMessage(role="system", content=system_prompt),
@@ -100,7 +111,7 @@ async def build_context(
         ]
 
     return build_messages_within_budget(
-        history=history,
+        history=raw_context["messages"],
         current_message=current_message,
         model_key=model_key,
         system_prompt=system_prompt,

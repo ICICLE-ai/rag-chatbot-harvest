@@ -22,6 +22,7 @@ from websocket_service.api_client import (
 )
 from websocket_service.websocket_auth import verify_token
 from websocket_service.jwt_utils import username_from_token
+from websocket_service.instrumentation import log_event, record_error, record_disconnect, get_metrics
 
 app = FastAPI(title="Extension Bot Websocket Service")
 app.include_router(health_router)
@@ -43,6 +44,11 @@ def list_models():
             for key, config in MODELS.items()
         },
     }
+
+
+@app.get("/metrics-lite")
+def metrics_lite():
+    return get_metrics()
 
 
 async def generate_title(user_message: str, model_key: str) -> str:
@@ -98,16 +104,21 @@ async def maybe_generate_title(
 async def chat_websocket(websocket: WebSocket):
     await websocket.accept()
 
+    # Tracks which stage we're in at any point, so if a disconnect
+    # happens, we know exactly where in the lifecycle it occurred.
+    current_stage = "connecting"
+
     # --- AUTH CHECK ---
     token = websocket.query_params.get("token")
 
     if not token:
-        print("[AUTH] No token provided, closing connection")
+        log_event(None, "auth", "No token provided, closing connection", error_code="AUTH_REQUIRED")
+        record_error("auth", "AUTH_REQUIRED")
         error_event = ErrorEvent(
             request_id=str(uuid.uuid4()),
             message="Authentication required.",
             error="No token provided.",
-            error_code="AUTH_REQUIRED",  # error_code added
+            error_code="AUTH_REQUIRED",
         )
         await websocket.send_json(error_event.model_dump())
         await websocket.close()
@@ -116,37 +127,38 @@ async def chat_websocket(websocket: WebSocket):
     try:
         await verify_token(token)
     except ValueError as e:
-        print(f"[AUTH] Token verification failed: {e}")
+        log_event(None, "auth", f"Token verification failed: {e}", error_code="AUTH_INVALID")
+        record_error("auth", "AUTH_INVALID")
         error_event = ErrorEvent(
             request_id=str(uuid.uuid4()),
             message="Invalid or expired session. Please log in again.",
             error=str(e),
-            error_code="AUTH_INVALID",  # error_code added
+            error_code="AUTH_INVALID",
         )
         await websocket.send_json(error_event.model_dump())
         await websocket.close()
         return
 
     username = username_from_token(token)
-    print(f"[AUTH] Verified token for username: {username}")
+    log_event(None, "auth", f"Verified token for username: {username}")
 
     try:
         user_id = await resolve_user_id(username)
-        print(f"[AUTH] Resolved user_id: {user_id}")
+        log_event(None, "auth", f"Resolved user_id: {user_id}")
     except Exception as e:
-        print(f"[AUTH] Failed to resolve user_id: {e}")
+        log_event(None, "auth", f"Failed to resolve user_id: {e}", error_code="INVALID_USERNAME")
+        record_error("auth", "INVALID_USERNAME")
         error_event = ErrorEvent(
             request_id=str(uuid.uuid4()),
             message="Unable to verify the current user.",
             error=str(e),
-            error_code="INVALID_USERNAME",  # error_code added, matches Amrithaa's contract
+            error_code="INVALID_USERNAME",
         )
         await websocket.send_json(error_event.model_dump())
         await websocket.close()
         return
     # --- END AUTH CHECK ---
-
-    generation_task = None
+    current_stage = "waiting_for_message"
 
     try:
         while True:
@@ -158,19 +170,22 @@ async def chat_websocket(websocket: WebSocket):
                 request_id = incoming.request_id or str(uuid.uuid4())
                 model_key = incoming.model_key or DEFAULT_MODEL
 
-                print("Received model_key:", model_key)
+                log_event(request_id, "received", f"Received model_key: {model_key}")
 
                 if not incoming.message.strip():
+                    log_event(request_id, "validation", "Empty user message", error_code="EMPTY_MESSAGE")
+                    record_error("validation", "EMPTY_MESSAGE")
                     event = ErrorEvent(
                         request_id=request_id,
                         message="Empty user message.",
                         model_key=model_key,
                         error="Message cannot be empty.",
-                        error_code="EMPTY_MESSAGE",  # error_code added
+                        error_code="EMPTY_MESSAGE",
                     )
                     await websocket.send_json(event.model_dump())
                     continue
 
+                current_stage = "ensuring_chat"
                 chat_id = await ensure_chat_id(
                     chat_id=incoming.chat_id,
                     user_id=user_id,
@@ -178,6 +193,7 @@ async def chat_websocket(websocket: WebSocket):
                     first_message=incoming.message,
                 )
 
+                current_stage = "saving_user_message"
                 user_message_record = None
                 try:
                     user_message_record = await save_chat_message(
@@ -188,17 +204,24 @@ async def chat_websocket(websocket: WebSocket):
                         request_id=request_id,
                     )
                 except HTTPStatusError as e:
+                    log_event(
+                        request_id, "saving_user_message",
+                        f"Failed to save user message: {e}",
+                        error_code="API_SERVICE_UNAVAILABLE",
+                    )
+                    record_error("saving_user_message", "API_SERVICE_UNAVAILABLE")
                     event = ErrorEvent(
                         request_id=request_id,
                         message="Failed to save user message.",
                         model_key=model_key,
                         chat_id=chat_id,
                         error=f"API service returned {e.response.status_code}: {e.response.text}",
-                        error_code="API_SERVICE_UNAVAILABLE",  # error_code added, matches contract
+                        error_code="API_SERVICE_UNAVAILABLE",
                     )
                     await websocket.send_json(event.model_dump())
                     continue
 
+                current_stage = "generating_title"
                 generated_title = await maybe_generate_title(
                     chat_id=chat_id,
                     user_message=incoming.message,
@@ -225,6 +248,7 @@ async def chat_websocket(websocket: WebSocket):
                 )
                 await websocket.send_json(thinking_event.model_dump())
 
+                current_stage = "generating"
                 generation_task = asyncio.create_task(
                     get_model_response(
                         chat_id=chat_id,
@@ -240,13 +264,14 @@ async def chat_websocket(websocket: WebSocket):
                 try:
                     model_output = await generation_task
                 except asyncio.CancelledError:
-                    print(f"[GENERATION CANCELLED] Client disconnected mid-generation for request_id: {request_id}")
+                    log_event(request_id, "generating", "Generation cancelled, client disconnected mid-generation")
                     generation_task = None
                     continue
 
                 generation_task = None
 
                 if model_output.status == "success":
+                    current_stage = "saving_assistant_message"
                     assistant_message_record = None
                     try:
                         assistant_message_record = await save_chat_message(
@@ -260,6 +285,12 @@ async def chat_websocket(websocket: WebSocket):
                             latency_ms=model_output.latency_ms,
                         )
                     except HTTPStatusError as e:
+                        log_event(
+                            request_id, "saving_assistant_message",
+                            f"Failed to save assistant message: {e}",
+                            error_code="ASSISTANT_SAVE_FAILED",
+                        )
+                        record_error("saving_assistant_message", "ASSISTANT_SAVE_FAILED")
                         event = ErrorEvent(
                             request_id=request_id,
                             message="Model generated a response, but failed to save assistant message.",
@@ -267,10 +298,17 @@ async def chat_websocket(websocket: WebSocket):
                             latency_ms=model_output.latency_ms,
                             chat_id=chat_id,
                             error=f"API service returned {e.response.status_code}: {e.response.text}",
-                            error_code="ASSISTANT_SAVE_FAILED",  # error_code added, matches contract
+                            error_code="ASSISTANT_SAVE_FAILED",
                         )
                         await websocket.send_json(event.model_dump())
+                        current_stage = "waiting_for_message"
                         continue
+
+                    log_event(
+                        request_id, "complete",
+                        "Response generated and saved successfully",
+                        extra={"latency_ms": model_output.latency_ms},
+                    )
 
                     response_event = BotResponseEvent(
                         request_id=request_id,
@@ -289,6 +327,12 @@ async def chat_websocket(websocket: WebSocket):
                     await websocket.send_json(response_event.model_dump())
 
                 else:
+                    log_event(
+                        request_id, "generating",
+                        "Model generation failed",
+                        error_code="GENERATION_FAILED",
+                    )
+                    record_error("generating", "GENERATION_FAILED")
                     await websocket.send_json({
                         "type": "error",
                         "request_id": request_id,
@@ -297,31 +341,38 @@ async def chat_websocket(websocket: WebSocket):
                         "model_key": model_output.model_key,
                         "latency_ms": model_output.latency_ms,
                         "error": model_output.error,
-                        "error_code": "GENERATION_FAILED",  # error_code added, matches contract
+                        "error_code": "GENERATION_FAILED",
                     })
+
+                current_stage = "waiting_for_message"
 
             except ValidationError as e:
                 request_id = data.get("request_id", str(uuid.uuid4()))
+                log_event(request_id, "validation", f"Invalid WebSocket request format: {e}", error_code="INVALID_REQUEST")
+                record_error("validation", "INVALID_REQUEST")
                 event = ErrorEvent(
                     request_id=request_id,
                     message="Invalid WebSocket request format.",
                     error=str(e),
-                    error_code="INVALID_REQUEST",  # error_code added
+                    error_code="INVALID_REQUEST",
                 )
                 await websocket.send_json(event.model_dump())
 
             except Exception as e:
                 request_id = data.get("request_id", str(uuid.uuid4()))
+                log_event(request_id, current_stage, f"Unexpected backend error: {e}", error_code="INTERNAL_ERROR")
+                record_error(current_stage, "INTERNAL_ERROR")
                 event = ErrorEvent(
                     request_id=request_id,
                     message="Unexpected backend error.",
                     error=str(e),
-                    error_code="INTERNAL_ERROR",  # error_code added
+                    error_code="INTERNAL_ERROR",
                 )
                 await websocket.send_json(event.model_dump())
 
     except WebSocketDisconnect:
+        record_disconnect(current_stage)
+        log_event(None, current_stage, f"Client disconnected during stage: {current_stage}")
         if generation_task and not generation_task.done():
             generation_task.cancel()
-            print(f"[DISCONNECT] Cancelled in-progress generation task")
-        print("Client disconnected")
+            log_event(None, "generating", "Cancelled in-progress generation task due to disconnect")

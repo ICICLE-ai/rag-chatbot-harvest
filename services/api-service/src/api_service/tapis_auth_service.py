@@ -58,6 +58,28 @@ def exchange_code_for_token(cfg, code: str) -> dict:
     return data
 
 
+def refresh_access_token(cfg, refresh_token: str) -> dict:
+    """
+    Exchanges a refresh token for a brand new access token, without
+    needing the user to log in again. Same endpoint as the initial
+    code exchange, just a different grant_type.
+    """
+    body = {
+        "refresh_token": refresh_token,
+        "grant_type": "refresh_token",
+    }
+    auth = base64.b64encode(f"{cfg.client_id}:{cfg.client_key}".encode()).decode()
+    headers = {"Content-Type": "application/json", "Authorization": f"Basic {auth}"}
+    with httpx.Client(timeout=20.0) as client:
+        resp = client.post(f"{cfg.oauth_base}/tokens", json=body, headers=headers)
+    if resp.status_code >= 400:
+        raise ValueError(f"Token refresh failed ({resp.status_code}): {resp.text[:300]}")
+    data = resp.json()
+    if isinstance(data, dict) and "result" in data:
+        data = data["result"]
+    return data
+
+
 def _decode_jwt_payload(token: str) -> dict:
     parts = token.split(".")
     if len(parts) < 2:
@@ -81,6 +103,23 @@ def extract_access_token(data) -> str:
             if isinstance(nested, str) and nested.count(".") >= 2:
                 return nested
     raise ValueError("Tapis token response missing access_token")
+
+
+def extract_refresh_token(data) -> str:
+    """
+    Pulls the refresh token out of the token exchange response.
+    Mirrors extract_access_token's shape-tolerant approach, since
+    Tapis nests it under a 'refresh_token' object.
+    """
+    for key in ("refresh_token", "refreshToken"):
+        val = data.get(key) if isinstance(data, dict) else None
+        if isinstance(val, str) and val.count(".") >= 2:
+            return val
+        if isinstance(val, dict):
+            nested = val.get("refresh_token") or val.get("refreshToken")
+            if isinstance(nested, str) and nested.count(".") >= 2:
+                return nested
+    raise ValueError("Tapis token response missing refresh_token")
 
 
 def username_from_token(access_token: str) -> str:

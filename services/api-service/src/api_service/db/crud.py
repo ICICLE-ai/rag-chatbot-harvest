@@ -31,6 +31,25 @@ def create_chat_session(
     return chat
 
 
+def get_message_by_request_id(
+    session: Session,
+    chat_id: int,
+    request_id: str,
+    role: str,
+) -> Message | None:
+    """
+    Looks up an existing message by (chat_id, request_id, role).
+    Used to detect retries/duplicate sends before inserting a new row.
+    """
+    statement = (
+        select(Message)
+        .where(Message.chat_id == chat_id)
+        .where(Message.request_id == request_id)
+        .where(Message.role == role)
+    )
+    return session.exec(statement).first()
+
+
 def create_message(
     session: Session,
     chat_id: int,
@@ -43,6 +62,21 @@ def create_message(
     output_tokens: Optional[int] = None,
     latency_ms: Optional[float] = None,
 ) -> Message:
+    # If this exact (chat_id, request_id, role) already exists, this is
+    # a retry or duplicate send - return the existing message instead
+    # of creating a duplicate row. The unique constraint on the table
+    # is the hard guarantee; this check just makes retries return a
+    # clean result instead of hitting a database integrity error.
+    if request_id is not None:
+        existing = get_message_by_request_id(
+            session=session,
+            chat_id=chat_id,
+            request_id=request_id,
+            role=role,
+        )
+        if existing is not None:
+            return existing
+
     message = Message(
         chat_id=chat_id,
         role=role,
@@ -111,12 +145,12 @@ def delete_chat_session(session: Session, chat_id: int) -> None:
     messages = get_messages(session, chat_id, limit=10000)
     for message in messages:
         session.delete(message)
-    
+
     # Delete the chat session
     chat = get_chat_session(session, chat_id)
     if chat:
         session.delete(chat)
-    
+
     session.commit()
 
 
@@ -216,6 +250,7 @@ def get_chat_usage_summary(session: Session, chat_id: int) -> dict:
         "total_tokens": input_tokens + output_tokens,
         "average_latency_ms": average_latency_ms,
     }
+
 
 def update_chat_title(session: Session, chat_id: int, title: str) -> ChatSession:
     chat = get_chat_session(session, chat_id)
