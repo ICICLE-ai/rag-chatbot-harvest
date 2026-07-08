@@ -1,7 +1,7 @@
 from datetime import datetime, timezone
 from typing import Optional
 
-from sqlmodel import Field, SQLModel
+from sqlmodel import Field, SQLModel, UniqueConstraint
 
 
 def now_utc():
@@ -29,6 +29,12 @@ class ChatSession(SQLModel, table=True):
 
 class Message(SQLModel, table=True):
     __tablename__ = "messages"
+    __table_args__ = (
+        UniqueConstraint(
+            "chat_id", "request_id", "role",
+            name="uq_message_chat_request_role",
+        ),
+    )
 
     id: Optional[int] = Field(default=None, primary_key=True)
     chat_id: int = Field(foreign_key="chat_sessions.id")
@@ -41,7 +47,8 @@ class Message(SQLModel, table=True):
     output_tokens: Optional[int] = None
     latency_ms: Optional[float] = None
     created_at: datetime = Field(default_factory=now_utc)
-    
+
+
 class UserPreference(SQLModel, table=True):
     __tablename__ = "user_preferences"
 

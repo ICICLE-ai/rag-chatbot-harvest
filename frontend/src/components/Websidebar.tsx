@@ -25,8 +25,10 @@ export default function WebSidebar() {
     router.push('/');
   };
 
-  const handleSelectChat = (id: number) => {
-    switchToChat(id);
+  const handleSelectChat = async (id: number) => {
+    console.log('[SIDEBAR] Clicked chat:', id);
+    await switchToChat(id);
+    console.log('[SIDEBAR] switchToChat completed');
     router.push('/');
     setOpenMenuId(null);
   };

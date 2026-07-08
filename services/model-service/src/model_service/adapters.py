@@ -1,6 +1,5 @@
-# model-service/src/model_service/adapters.py
-
 import time
+import asyncio
 import torch
 from transformers import AutoTokenizer, AutoModelForCausalLM
 
@@ -11,6 +10,7 @@ class CausalLMAdapter:
 
     _loaded_models: dict = {}
     _loaded_tokenizers: dict = {}
+    _load_locks: dict = {}  # one lock per model_id, created lazily
 
     def __init__(self, model_key: str, config: dict):
         self.model_key = model_key
@@ -26,7 +26,7 @@ class CausalLMAdapter:
         return CausalLMAdapter._loaded_models.get(self.model_id)
 
     def format_messages(self, messages: list[ChatMessage]) -> str:
-        # This prevents the model from hallucinating the next user turn.
+         # This prevents the model from hallucinating the next user turn.
         chat = [{"role": m.role, "content": m.content} for m in messages]
         return self.tokenizer.apply_chat_template(
             chat,
@@ -34,31 +34,48 @@ class CausalLMAdapter:
             add_generation_prompt=True,
         )
 
-    def load(self):
-        if self.model_id in CausalLMAdapter._loaded_models:
-            return
-
-        print(f"[LOADING] {self.model_id} loading for the first time...")
-
+    def _load_sync(self):
+        
         tokenizer = AutoTokenizer.from_pretrained(self.model_id)
         if tokenizer.pad_token is None:
             tokenizer.pad_token = tokenizer.eos_token
 
         model = AutoModelForCausalLM.from_pretrained(
             self.model_id,
-            torch_dtype=torch.float32,
-            low_cpu_mem_usage=True,
+            torch_dtype=torch.float16,
+            device_map="auto",
         )
         model.eval()
 
         CausalLMAdapter._loaded_tokenizers[self.model_id] = tokenizer
         CausalLMAdapter._loaded_models[self.model_id] = model
 
+    async def ensure_loaded(self):
+        
+        if self.model_id in CausalLMAdapter._loaded_models:
+            return
+
+        if self.model_id not in CausalLMAdapter._load_locks:
+            CausalLMAdapter._load_locks[self.model_id] = asyncio.Lock()
+
+        lock = CausalLMAdapter._load_locks[self.model_id]
+
+        async with lock:
+            # Re-check after acquiring the lock - another request may
+            # have already finished loading while we were waiting.
+            if self.model_id in CausalLMAdapter._loaded_models:
+                return
+
+            print(f"[LOADING] {self.model_id} loading for the first time...")
+            loop = asyncio.get_event_loop()
+            await loop.run_in_executor(None, self._load_sync)
+            print(f"[LOADED] {self.model_id} ready")
+
     async def generate(self, model_input: ModelInput) -> ModelOutput:
         start_time = time.perf_counter()
 
         try:
-            self.load()
+            await self.ensure_loaded()
             print(f"[GENERATE] Starting generation for {self.model_id}")
 
             prompt = self.format_messages(model_input.messages)
@@ -78,7 +95,7 @@ class CausalLMAdapter:
                     temperature=model_input.temperature,
                     do_sample=True,
                     pad_token_id=self.tokenizer.eos_token_id,
-                    eos_token_id=self.tokenizer.eos_token_id,  # stop at end of response
+                    eos_token_id=self.tokenizer.eos_token_id,
                 )
             print(f"[GENERATED] Output shape: {outputs.shape}")
 
@@ -124,3 +141,35 @@ class CausalLMAdapter:
                 error=str(e),
                 finish_reason="error",
             )
+
+
+# Load default model when module is imported (server startup)
+if __name__ != "__main__":
+    import os
+    
+    DEFAULT_MODEL = os.getenv("DEFAULT_MODEL", "qwen-2.5-1.5b")
+    
+    MODELS = {
+        "llama-3.2-1b-instruct": {
+            "display_name": "Llama 3.2 1B Instruct",
+            "model_id": "meta-llama/Llama-3.2-1B-Instruct",
+        },
+        "llama-3.2-3b": {
+            "display_name": "Llama 3.2 3B",
+            "model_id": "meta-llama/Llama-3.2-3B",
+        },
+        "qwen-2.5-1.5b": {
+            "display_name": "Qwen 2.5 1.5B Instruct",
+            "model_id": "Qwen/Qwen2.5-1.5B-Instruct",
+        },
+        "gemma-3-4b": {
+            "display_name": "Gemma 3 4B",
+            "model_id": "google/gemma-3-4b",
+        },
+    }
+    
+    if DEFAULT_MODEL in MODELS:
+        print(f"[STARTUP] Loading default model {DEFAULT_MODEL}...")
+        adapter = CausalLMAdapter(DEFAULT_MODEL, MODELS[DEFAULT_MODEL])
+        adapter._load_sync()
+        print(f"[STARTUP] {DEFAULT_MODEL} ready")
