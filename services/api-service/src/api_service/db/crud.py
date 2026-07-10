@@ -49,6 +49,21 @@ def get_message_by_request_id(
     )
     return session.exec(statement).first()
 
+def get_next_sequence_number(session: Session, chat_id: int) -> int:
+    """
+    Returns the next sequence_number for a message in this chat.
+    Sequence numbers are per-chat and start at 1 for the first message,
+    incrementing by 1 for each subsequent message.
+    """
+    statement = (
+        select(Message)
+        .where(Message.chat_id == chat_id)
+        .order_by(Message.sequence_number.desc())
+    )
+    last_message = session.exec(statement).first()
+    if last_message is None:
+        return 1
+    return last_message.sequence_number + 1
 
 def create_message(
     session: Session,
@@ -79,6 +94,7 @@ def create_message(
 
     message = Message(
         chat_id=chat_id,
+        sequence_number=get_next_sequence_number(session, chat_id),
         role=role,
         content=content,
         model_key=model_key,

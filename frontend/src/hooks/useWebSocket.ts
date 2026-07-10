@@ -51,6 +51,17 @@ export function useWebSocket(
       wsRef.current?.close();
     };
   }, [token]);
+  
+    const getTokenExpiry = (token: string): number | null => {
+    try {
+      const base64Url = token.split('.')[1];
+      const base64 = base64Url.replace(/-/g, '+').replace(/_/g, '/');
+      const payload = JSON.parse(atob(base64));
+      return payload.exp ? payload.exp * 1000 : null;
+    } catch {
+      return null;
+    }
+  };
 
   const silentlyRefreshToken = async (): Promise<string | null> => {
     if (isRefreshingRef.current) return null;
@@ -88,8 +99,25 @@ export function useWebSocket(
     }
   };
 
-  const connectWebSocket = (attempt: number = 0) => {
+    const getValidToken = async (): Promise<string | null> => {
     const currentToken = tokenRef.current;
+    if (!currentToken) return null;
+
+    const expiry = getTokenExpiry(currentToken);
+    const needsRefresh = !expiry || expiry < Date.now() + 60_000;
+
+    if (needsRefresh) {
+      console.log('[TOKEN] Token expired or near expiry, refreshing before connect...');
+      const newToken = await silentlyRefreshToken();
+      return newToken ?? currentToken;
+    }
+
+    return currentToken;
+  };
+
+
+  const connectWebSocket = async(attempt: number = 0) => {
+    const currentToken = await getValidToken();
     if (!currentToken) {
       setConnectionStatus('disconnected');
       return;

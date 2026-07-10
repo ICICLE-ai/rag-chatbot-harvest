@@ -159,6 +159,7 @@ async def chat_websocket(websocket: WebSocket):
         return
     # --- END AUTH CHECK ---
     current_stage = "waiting_for_message"
+    generation_task = None
 
     try:
         while True:
