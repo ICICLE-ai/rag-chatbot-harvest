@@ -83,6 +83,7 @@ class CausalLMAdapter:
 
             print(f"[TOKENIZING] Tokenizing prompt...")
             inputs = self.tokenizer(prompt, return_tensors="pt")
+            inputs = {k: v.to(self.model.device) for k, v in inputs.items()}
             print(f"[TOKENIZED] Input shape: {inputs['input_ids'].shape}")
 
             input_tokens = inputs["input_ids"].shape[-1]
