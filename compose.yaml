@@ -12,7 +12,7 @@ services:
     container_name: harvest-api-service
     environment:
       PORT: 8000
-      DATABASE_URL: ${DATABASE_URL}
+      DATABASE_URL: postgresql://harvestragbotdb:${DATABASE_PASSWORD:?DATABASE_PASSWORD is required}@harvestragbotdb.pods.icicleai.tapis.io:443/harvestragbotdb?sslmode=require
 
       APP_BASE_URL: http://localhost:8000
       TAPIS_CALLBACK_URL: http://localhost:8000/auth/callback
@@ -24,9 +24,6 @@ services:
       APP_SECRET: ${APP_SECRET:?APP_SECRET is required}
     ports:
       - "8000:8000"
-    depends_on:
-      postgres:
-        condition: service_healthy
 
   websocket-service:
     image: harvest-websocket-service:latest

@@ -132,3 +132,7 @@ def metrics_snapshot() -> dict[str, Any]:
             "latency_sums_ms": dict(_LATENCY_SUMS),
             "latency_counts": dict(_LATENCY_COUNTS),
         }
+
+
+def get_metrics() -> dict[str, Any]:
+    return metrics_snapshot()
