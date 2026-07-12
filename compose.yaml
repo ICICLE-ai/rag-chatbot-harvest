@@ -1,22 +1,5 @@
 services:
 
-  # postgres:
-  #   image: postgres:16
-  #   container_name: harvest-postgres
-  #   environment:
-  #     POSTGRES_DB: harvest
-  #     POSTGRES_USER: harvest_user
-  #     POSTGRES_PASSWORD: harvest_password
-  #   ports:
-  #     - "15432:5432"
-  #   volumes:
-  #     - postgres_data:/var/lib/postgresql/data
-  #   healthcheck:
-  #     test: ["CMD-SHELL", "pg_isready -U harvest_user -d harvest"]
-  #     interval: 5s
-  #     timeout: 5s
-  #     retries: 5
-
   api-service:
     image: harvest-api-service:latest
     build:
@@ -44,23 +27,6 @@ services:
     depends_on:
       postgres:
         condition: service_healthy
-
-  # api-service:
-  #   build:
-  #     context: .
-  #     dockerfile: Dockerfile
-  #     args:
-  #       SERVICE_DIR: services/api-service
-  #       APP_MODULE: api_service.main:app
-  #   container_name: harvest-api-service
-  #   environment:
-  #     PORT: 8000
-  #     DATABASE_URL: postgresql://harvest_user:harvest_password@postgres:5432/harvest
-  #   ports:
-  #     - "18000:8000"
-  #   depends_on:
-  #     postgres:
-  #       condition: service_healthy
 
   websocket-service:
     image: harvest-websocket-service:latest
