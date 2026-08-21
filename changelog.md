@@ -7,6 +7,30 @@ All notable changes to this project will be documented in this file.
 ## [2026.08.21] (Amrithaa)
 
 ### Added
+- Added NRP Kubernetes deployment for `api-service`, `websocket-service`, `model-service`, and `frontend` under the `sailab-extension-bot` namespace with public NRP ingress routes for the frontend, API, and WebSocket services.
+- Added Kubernetes Secrets for `DATABASE_URL`, `TAPIS_CLIENT_KEY`, and `APP_SECRET`, GPU resource requests/limits and model startup/readiness/liveness probes for `model-service` and production frontend build configuration using the public NRP API and WebSocket endpoints.
+
+### Updated
+- Fix: updated the API OAuth callback flow to use `FRONTEND_URL` instead of a hardcoded localhost redirect.
+- Updated the Tapis OAuth callback URL to the deployed NRP API endpoint.
+- Updated frontend API calls to use `EXPO_PUBLIC_API_BASE_URL` instead of hardcoded `http://localhost:8000` values.
+- Updated the API message persistence path to correctly assign `sequence_number` when saving messages.
+- Updated GHCR images and Kubernetes image tags for the corrected API and frontend builds.
+- Updated Kubernetes manifests to use the external Tapis PostgreSQL database rather than deploying PostgreSQL inside the cluster.
+
+### Validated
+- Validated Tapis OAuth login and callback handling through the public NRP deployment.
+- Validated API, WebSocket, and model-service health from inside the NRP cluster.
+- Validated authenticated WebSocket connections and user resolution through Tapis.
+- Validated chat creation, message persistence, chat history, and assistant response persistence against the remote PostgreSQL database.
+- Validated GPU-backed Qwen 2.5 1.5B inference on NRP.
+- Validated the full public end-to-end request path from browser → frontend → WebSocket → API/database → GPU model-service → browser.
+- Validated a production inference latency of approximately **3.83 seconds** for a 277-token response.
+- Validated that the deployed frontend now uses the NRP API and WebSocket endpoints instead of localhost.
+
+## [2026.08.20] (Amrithaa)
+
+### Added
 
 * Added/updated Kubernetes manifests for independently deployed `api-service`, `websocket-service`, `model-service`, and `frontend` workloads with corresponding `ClusterIP` Services.
 * Added Kubernetes health probes and resource requests/limits for application services.
