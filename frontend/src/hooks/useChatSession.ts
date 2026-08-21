@@ -1,7 +1,10 @@
 import { useState, useRef } from 'react';
 import { Message } from '../context/ChatContext';
 
-const API_BASE_URL = 'http://localhost:8000';
+// const API_BASE_URL = 'http://localhost:8000';
+
+const API_BASE_URL =
+  process.env.EXPO_PUBLIC_API_BASE_URL || 'http://localhost:8000';
 
 export function useChatSession(userId: number | null, selectedModel: string) {
   const [chatId, setChatIdState] = useState<number | null>(null);
