@@ -97,23 +97,23 @@ def create_message(
         if existing is not None:
             return existing
 
-    message = Message(
-        chat_id=chat_id,
-        sequence_number=get_next_sequence_number(session, chat_id),
-        role=role,
-        content=content,
-        model_key=model_key,
-        request_id=request_id,
-        status=status,
-        input_tokens=input_tokens,
-        output_tokens=output_tokens,
-        latency_ms=latency_ms,
-    )
+    # message = Message(
+    #     chat_id=chat_id,
+    #     sequence_number=get_next_sequence_number(session, chat_id),
+    #     role=role,
+    #     content=content,
+    #     model_key=model_key,
+    #     request_id=request_id,
+    #     status=status,
+    #     input_tokens=input_tokens,
+    #     output_tokens=output_tokens,
+    #     latency_ms=latency_ms,
+    # )
     # sequence_number = get_next_sequence_number(session, chat_id)
     try:
         message = Message(
             chat_id=chat_id,
-            # sequence_number=sequence_number,
+            sequence_number=get_next_sequence_number(session, chat_id),
             role=role,
             content=content,
             model_key=model_key,
