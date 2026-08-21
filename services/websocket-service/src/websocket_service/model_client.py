@@ -4,6 +4,7 @@ import time
 
 import httpx
 
+from websocket_service.instrumentation import incr
 from websocket_service.schemas import ModelOutput
 
 
@@ -85,9 +86,21 @@ async def get_model_response(
             finish_reason=None,
         )
 
+    except httpx.TimeoutException as e:
+        incr("model_service_timeout_count")
+
+        return ModelOutput(
+            text="",
+            model_key=model_key,
+            input_tokens=0,
+            output_tokens=0,
+            latency_ms=(time.perf_counter() - start_time) * 1000,
+            status="error",
+            error=str(e),
+            finish_reason="timeout",
+        )
+
     except Exception as e:
-        fallback_latency_ms = (time.perf_counter() - start_time) * 1000
-        
         return ModelOutput(
             text="",
             model_key=model_key,

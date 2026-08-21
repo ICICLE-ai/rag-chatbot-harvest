@@ -16,37 +16,79 @@ spec:
     spec:
       containers:
         - name: api-service
-          image: ghcr.io/icicle-ai/rag-chatbot-harvest-api-service:6060ba4
+          image: ghcr.io/icicle-ai/rag-chatbot-harvest-api-service:d8dbf1f9
           imagePullPolicy: IfNotPresent
+
           ports:
-            - containerPort: 8000
+            - name: http
+              containerPort: 8000
+
           env:
             - name: PORT
               value: "8000"
+
             - name: DATABASE_URL
               valueFrom:
                 secretKeyRef:
-                  name: postgres-secret
+                  name: api-service-secret
                   key: DATABASE_URL
+
+            - name: APP_BASE_URL
+              value: "https://extension-bot-api.nrp-nautilus.io"
+
+            - name: TAPIS_CALLBACK_URL
+              value: "https://extension-bot-api.nrp-nautilus.io/auth/callback"
+
+            - name: FRONTEND_URL
+              value: "https://extension-bot.nrp-nautilus.io"
+
+            - name: TAPIS_BASE_URL
+              value: "https://icicleai.tapis.io"
+
+            - name: TAPIS_CLIENT_ID
+              value: "chatbot"
+
+            - name: FRONTEND_URL
+              value: "http://localhost:8081"
+
+            - name: TAPIS_CLIENT_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: api-service-secret
+                  key: TAPIS_CLIENT_KEY
+
+            - name: APP_SECRET
+              valueFrom:
+                secretKeyRef:
+                  name: api-service-secret
+                  key: APP_SECRET
+
           readinessProbe:
             httpGet:
               path: /health
               port: 8000
             initialDelaySeconds: 5
             periodSeconds: 10
+            timeoutSeconds: 5
+            failureThreshold: 6
+
           livenessProbe:
             httpGet:
               path: /health
               port: 8000
             initialDelaySeconds: 15
             periodSeconds: 20
+            timeoutSeconds: 5
+            failureThreshold: 3
+
           resources:
             requests:
-              memory: "128Mi"
               cpu: "250m"
-            limits:
               memory: "256Mi"
-              cpu: "500m"
+            limits:
+              cpu: "1"
+              memory: "512Mi"
+
 ---
 apiVersion: v1
 kind: Service
@@ -61,4 +103,72 @@ spec:
     - name: http
       port: 8000
       targetPort: 8000
+  type: ClusterIP
+
+---
+
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: frontend
+  labels:
+    app: frontend
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: frontend
+  template:
+    metadata:
+      labels:
+        app: frontend
+    spec:
+      containers:
+        - name: frontend
+          image: ghcr.io/icicle-ai/rag-chatbot-harvest-frontend:08457cc0
+          imagePullPolicy: IfNotPresent
+          ports:
+            - name: http
+              containerPort: 80
+
+          readinessProbe:
+            httpGet:
+              path: /
+              port: 80
+            initialDelaySeconds: 5
+            periodSeconds: 10
+            timeoutSeconds: 5
+            failureThreshold: 6
+
+          livenessProbe:
+            httpGet:
+              path: /
+              port: 80
+            initialDelaySeconds: 15
+            periodSeconds: 20
+            timeoutSeconds: 5
+            failureThreshold: 3
+
+          resources:
+            requests:
+              cpu: "50m"
+              memory: "64Mi"
+            limits:
+              cpu: "250m"
+              memory: "256Mi"
+
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: frontend
+  labels:
+    app: frontend
+spec:
+  selector:
+    app: frontend
+  ports:
+    - name: http
+      port: 80
+      targetPort: 80
   type: ClusterIP

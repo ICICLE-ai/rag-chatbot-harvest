@@ -3,6 +3,54 @@
 All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
+
+## [2026.08.21] (Amrithaa)
+
+### Added
+
+* Added/updated Kubernetes manifests for independently deployed `api-service`, `websocket-service`, `model-service`, and `frontend` workloads with corresponding `ClusterIP` Services.
+* Added Kubernetes health probes and resource requests/limits for application services.
+* Added GPU resource requests/limits and `/dev/shm` memory volume configuration for `model-service`.
+* Added NRP deployment namespace `sailab-extension-bot` and configured the local `nautilus` kubectl context to use it by default.
+* Added `api-service-secret` in the NRP namespace containing `DATABASE_URL`, `TAPIS_CLIENT_KEY`, and `APP_SECRET`.
+* Drafted public NRP Ingress routing for frontend, API, and WebSocket services while keeping `model-service` internal-only.
+* Selected public NRP hosts:
+  * `extension-bot.nrp-nautilus.io` → frontend
+  * `extension-bot-api.nrp-nautilus.io` → API
+  * `extension-bot-ws.nrp-nautilus.io` → WebSocket
+* Added planned public frontend build configuration using the NRP API and secure WebSocket endpoints.
+* Deployed `api-service`, `websocket-service`, and GPU-backed `model-service` to the NRP/Nautilus cluster.
+* Successfully scheduled and started the model-service GPU pod on NRP.
+
+### Updated
+
+* Updated API deployment configuration to use the external Tapis PostgreSQL database through a Kubernetes Secret instead of deploying PostgreSQL inside Kubernetes.
+* Kept PostgreSQL outside the application Kubernetes manifests per mentor guidance.
+* Updated internal service routing to use Kubernetes DNS:
+  * WebSocket → `http://api-service:8000`
+  * WebSocket → `http://model-service:8002`
+* Updated API runtime deployment URLs for NRP:
+  * `APP_BASE_URL=https://extension-bot-api.nrp-nautilus.io`
+  * `TAPIS_CALLBACK_URL=https://extension-bot-api.nrp-nautilus.io/auth/callback`
+  * `FRONTEND_URL=https://extension-bot.nrp-nautilus.io`
+* Prepared frontend production configuration for:
+  * `EXPO_PUBLIC_API_BASE_URL=https://extension-bot-api.nrp-nautilus.io`
+  * `EXPO_PUBLIC_WS_BASE_URL=wss://extension-bot-ws.nrp-nautilus.io/ws/chat`
+* Rebuilt and pushed the updated API image to GHCR with an immutable Git-SHA tag and multi-architecture (`linux/amd64`, `linux/arm64`) support.
+* Verified existing GHCR images/architectures before rebuilding to avoid unnecessary image builds.
+* Merged the NRP kubeconfig with the existing Docker Desktop kubeconfig instead of overwriting local Kubernetes configuration.
+
+### Validated
+
+* Completed a full local end-to-end chat test after the database connection fix.
+* Verified the WebSocket lifecycle, user and assistant messages persistenc, Qwen 2.5 1.5B model generatation , API startup, database initialization, `/health`, `/auth/me`, OAuth redirect, and Tapis token exchange on Docker Desktop.
+* Verified the NRP API, WebSocket and model-service deployment pods is reachable through Kubernetes and deployed on NRP.
+
+## [2026.08.06] (Amrithaa)
+
+### Added
+* Added separate API-service and model-service timeout counters, separate from other service errors.
+
 ## [2026.07.08] (Amrithaa)
 
 ### Updated

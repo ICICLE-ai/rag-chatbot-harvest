@@ -4,9 +4,20 @@ from typing import Any, Optional
 import httpx
 from dotenv import load_dotenv
 
+from websocket_service.instrumentation import incr
+
 load_dotenv()
 
 API_SERVICE_URL = os.getenv("API_SERVICE_URL", "http://127.0.0.1:8000")
+
+
+async def _request_api(method: str, path: str, **kwargs: Any) -> httpx.Response:
+    try:
+        async with httpx.AsyncClient(timeout=10.0) as client:
+            return await client.request(method, f"{API_SERVICE_URL}{path}", **kwargs)
+    except httpx.TimeoutException:
+        incr("api_service_timeout_count")
+        raise
 
 
 async def resolve_user_id(username: str) -> int:
@@ -16,11 +27,11 @@ async def resolve_user_id(username: str) -> int:
     This is the trusted source for user_id in the websocket flow,
     rather than accepting whatever user_id the client sends.
     """
-    async with httpx.AsyncClient(timeout=10.0) as client:
-        response = await client.post(
-            f"{API_SERVICE_URL}/users/ensure",
-            json={"username": username},
-        )
+    response = await _request_api(
+        "POST",
+        "/users/ensure",
+        json={"username": username},
+    )
     response.raise_for_status()
     data = response.json()
     return int(data["id"])
@@ -43,11 +54,11 @@ async def create_chat_session(
         "title": chat_title,
     }
 
-    async with httpx.AsyncClient(timeout=10.0) as client:
-        response = await client.post(
-            f"{API_SERVICE_URL}/chats",
-            json=payload,
-        )
+    response = await _request_api(
+        "POST",
+        "/chats",
+        json=payload,
+    )
 
     response.raise_for_status()
     return response.json()
@@ -98,30 +109,30 @@ async def save_chat_message(
         "latency_ms": latency_ms,
     }
 
-    async with httpx.AsyncClient(timeout=10.0) as client:
-        response = await client.post(
-            f"{API_SERVICE_URL}/chats/{chat_id}/messages",
-            json=payload,
-        )
+    response = await _request_api(
+        "POST",
+        f"/chats/{chat_id}/messages",
+        json=payload,
+    )
 
     response.raise_for_status()
     return response.json()
 
 
 async def update_chat_title(chat_id: int, title: str) -> dict[str, Any]:
-    async with httpx.AsyncClient(timeout=10.0) as client:
-        response = await client.patch(
-            f"{API_SERVICE_URL}/chats/{chat_id}",
-            json={"title": title},
-        )
+    response = await _request_api(
+        "PATCH",
+        f"/chats/{chat_id}",
+        json={"title": title},
+    )
     response.raise_for_status()
     return response.json()
 
 
 async def get_chat(chat_id: int) -> dict[str, Any]:
-    async with httpx.AsyncClient(timeout=10.0) as client:
-        response = await client.get(
-            f"{API_SERVICE_URL}/chats/{chat_id}",
-        )
+    response = await _request_api(
+        "GET",
+        f"/chats/{chat_id}",
+    )
     response.raise_for_status()
     return response.json()

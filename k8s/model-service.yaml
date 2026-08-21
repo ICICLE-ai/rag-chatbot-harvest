@@ -16,30 +16,42 @@ spec:
     spec:
       containers:
         - name: model-service
-          image: ghcr.io/icicle-ai/rag-chatbot-harvest-model-service:6060ba4
+          image: ghcr.io/icicle-ai/rag-chatbot-harvest-model-service:08457cc0
           imagePullPolicy: IfNotPresent
+
           ports:
-            - containerPort: 8002
+            - name: http
+              containerPort: 8002
+
           env:
             - name: PORT
               value: "8002"
+
             - name: DEFAULT_MODEL
               value: "qwen-2.5-1.5b"
+
+          startupProbe:
+            httpGet:
+              path: /health
+              port: 8002
+            periodSeconds: 10
+            timeoutSeconds: 5
+            failureThreshold: 60
 
           readinessProbe:
             httpGet:
               path: /health
               port: 8002
-            initialDelaySeconds: 90
             periodSeconds: 10
+            timeoutSeconds: 5
             failureThreshold: 12
 
           livenessProbe:
             httpGet:
               path: /health
               port: 8002
-            initialDelaySeconds: 300
             periodSeconds: 30
+            timeoutSeconds: 5
             failureThreshold: 5
 
           resources:
@@ -53,14 +65,15 @@ spec:
               nvidia.com/gpu: "1"
 
           volumeMounts:
-            - mountPath: /dev/shm
-              name: dshm
+            - name: dshm
+              mountPath: /dev/shm
 
       volumes:
         - name: dshm
           emptyDir:
             medium: Memory
             sizeLimit: 2Gi
+
 ---
 apiVersion: v1
 kind: Service

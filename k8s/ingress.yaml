@@ -1,0 +1,48 @@
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: harvest-ingress
+  annotations:
+    ingress.kubernetes.io/timeout-server: "3600s"
+spec:
+  ingressClassName: haproxy
+
+  rules:
+    - host: extension-bot.nrp-nautilus.io
+      http:
+        paths:
+          - path: /
+            pathType: ImplementationSpecific
+            backend:
+              service:
+                name: frontend
+                port:
+                  number: 80
+
+    - host: extension-bot-api.nrp-nautilus.io
+      http:
+        paths:
+          - path: /
+            pathType: ImplementationSpecific
+            backend:
+              service:
+                name: api-service
+                port:
+                  number: 8000
+
+    - host: extension-bot-ws.nrp-nautilus.io
+      http:
+        paths:
+          - path: /
+            pathType: ImplementationSpecific
+            backend:
+              service:
+                name: websocket-service
+                port:
+                  number: 8001
+
+  tls:
+    - hosts:
+        - extension-bot.nrp-nautilus.io
+        - extension-bot-api.nrp-nautilus.io
+        - extension-bot-ws.nrp-nautilus.io
