@@ -4,6 +4,44 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+## [2026.08.22] (Amrithaa)
+
+### Added
+- Added a vLLM-backed inference path using the OpenAI-compatible Chat Completions API.
+- Added `VLLMAdapter` to preserve the existing `ModelInput` / `ModelOutput` contract while routing inference to a dedicated vLLM service.
+- Added `MODEL_BACKEND` configuration to switch between `huggingface` and `vllm` inference without modifying upstream API or WebSocket services.
+- Added a dedicated GPU-backed `vllm-service` Kubernetes Deployment and ClusterIP Service.
+- Added configurable `VLLM_BASE_URL` for internal Kubernetes service-to-service inference.
+- Added vLLM health, model discovery, and generation validation through `/health`, `/v1/models`, and `/v1/chat/completions`.
+
+### Updated
+- Updated `model-service` from a GPU-hosted inference process into a lightweight CPU orchestration layer that delegates inference to `vllm-service`.
+- Moved GPU ownership exclusively to `vllm-service`, avoiding duplicate GPU allocation between model orchestration and inference.
+- Removed eager Hugging Face model preloading from `adapters.py`; Hugging Face models now load lazily only when the Hugging Face backend is selected.
+- Updated Hugging Face imports to load lazily so `MODEL_BACKEND=vllm` does not import PyTorch or Transformers.
+- Updated Kubernetes resource requests for `model-service` to use CPU/RAM only while retaining one GPU for `vllm-service`.
+- Preserved the existing Hugging Face inference backend as a configurable fallback.
+- Fixed an OOM crash loop caused by the CPU-only `model-service` inadvertently preloading the Hugging Face model.
+
+### Validated
+- Validated vLLM health and model availability from within the NRP Kubernetes cluster.
+- Validated direct OpenAI-compatible inference against `Qwen/Qwen2.5-1.5B-Instruct`.
+- Validated that the vLLM model-service path does not import PyTorch, Transformers, or the Hugging Face adapter.
+- Validated local `model-service -> VLLMAdapter -> NRP vLLM -> GPU` inference at approximately **941 ms** for a 100-token response.
+- Validated the complete public production path:
+  `Frontend -> WebSocket -> model-service -> VLLMAdapter -> vllm-service -> GPU -> WebSocket -> Frontend`.
+- Validated production vLLM inference at approximately **2.24 seconds** for a 366-token response.
+- Validated successful persistence of user and assistant messages after vLLM inference.
+- Completed the infrastructure, deployment, authentication, persistence, GPU serving, and inference-serving milestone for the chatbot.
+
+| Metric                 | Hugging Face |         vLLM |          Improvement |
+| ---------------------- | -----------: | -----------: | -------------------: |
+| p50 latency            |       5.523s |       1.787s |      **67.6% lower** |
+| p95 latency            |       5.632s |       1.900s |      **66.3% lower** |
+| mean latency           |       4.982s |       1.712s |      **65.6% lower** |
+| mean output throughput |  45.89 tok/s | 136.46 tok/s | **~3.0× throughput** |
+
+
 ## [2026.08.21] (Amrithaa)
 
 ### Added
