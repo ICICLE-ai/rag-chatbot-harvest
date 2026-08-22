@@ -8,7 +8,14 @@ from model_service.instrumentation import (
     observe_latency,
 )
 from model_service.schemas import ModelInput, ModelOutput
+import os
+from model_service.vllm_adapter import VLLMAdapter
 
+MODEL_BACKEND = os.getenv(
+    "MODEL_BACKEND",
+    "huggingface",
+
+).strip().lower() 
 
 SERVICE_NAME = "model-service"
 MODELS = {
@@ -74,11 +81,26 @@ def get_adapter(model_key: str):
 
     adapter_type = config["adapter"]
 
-    if adapter_type == "causal_lm":
-        adapter = CausalLMAdapter(model_key=model_key, config=config)
+    if MODEL_BACKEND == "vllm":
+        adapter = VLLMAdapter(
+            model_key=model_key,
+            config=config,
+        )
+
+    elif MODEL_BACKEND == "huggingface":
+        if adapter_type == "causal_lm":
+            adapter = CausalLMAdapter(
+                model_key=model_key,
+                config=config,
+            )
+        else:
+            raise ValueError(
+                f"Adapter '{adapter_type}' is not implemented yet for {model_key}"
+            )
+
     else:
         raise ValueError(
-            f"Adapter '{adapter_type}' is not implemented yet for {model_key}"
+            f"Unsupported MODEL_BACKEND: {MODEL_BACKEND}"
         )
 
     _loaded_adapters[model_key] = adapter
@@ -187,7 +209,7 @@ async def get_model_response(model_input: ModelInput) -> ModelOutput:
             "model_generation_failure_count",
             service=SERVICE_NAME,
             model_key=model_input.model_key,
-            error_type=type(exc).__name__,
+            error_type=type(e).__name__,
         )
 
         observe_latency(
@@ -203,7 +225,7 @@ async def get_model_response(model_input: ModelInput) -> ModelOutput:
             request_id=model_input.request_id,
             model_key=model_input.model_key,
             status="error",
-            error_type=type(exc).__name__,
+            error_type=type(e).__name__,
             error=str(exc),
             latency_ms=latency_ms,
         )
