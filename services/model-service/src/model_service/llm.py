@@ -1,6 +1,5 @@
 import time
 from model_service.schemas import ModelInput, ModelOutput
-from model_service.adapters import CausalLMAdapter
 from model_service.instrumentation import (
     elapsed_ms,
     incr,
@@ -88,6 +87,8 @@ def get_adapter(model_key: str):
         )
 
     elif MODEL_BACKEND == "huggingface":
+        from model_service.adapters import CausalLMAdapter
+        
         if adapter_type == "causal_lm":
             adapter = CausalLMAdapter(
                 model_key=model_key,

@@ -256,33 +256,33 @@ class CausalLMAdapter:
                 finish_reason="error",
             )
             
-# Preload the default model at model-service startup.
-if __name__ != "__main__":
-    import os
+# # Preload the default model at model-service startup.
+# if __name__ != "__main__":
+#     import os
 
-    DEFAULT_MODEL = os.getenv("DEFAULT_MODEL", "qwen-2.5-1.5b")
+#     DEFAULT_MODEL = os.getenv("DEFAULT_MODEL", "qwen-2.5-1.5b")
 
-    MODELS = {
-        "llama-3.2-1b-instruct": {
-            "display_name": "Llama 3.2 1B Instruct",
-            "model_id": "meta-llama/Llama-3.2-1B-Instruct",
-        },
-        "llama-3.2-3b": {
-            "display_name": "Llama 3.2 3B",
-            "model_id": "meta-llama/Llama-3.2-3B",
-        },
-        "qwen-2.5-1.5b": {
-            "display_name": "Qwen 2.5 1.5B Instruct",
-            "model_id": "Qwen/Qwen2.5-1.5B-Instruct",
-        },
-        "gemma-3-4b": {
-            "display_name": "Gemma 3 4B",
-            "model_id": "google/gemma-3-4b",
-        },
-    }
+#     MODELS = {
+#         "llama-3.2-1b-instruct": {
+#             "display_name": "Llama 3.2 1B Instruct",
+#             "model_id": "meta-llama/Llama-3.2-1B-Instruct",
+#         },
+#         "llama-3.2-3b": {
+#             "display_name": "Llama 3.2 3B",
+#             "model_id": "meta-llama/Llama-3.2-3B",
+#         },
+#         "qwen-2.5-1.5b": {
+#             "display_name": "Qwen 2.5 1.5B Instruct",
+#             "model_id": "Qwen/Qwen2.5-1.5B-Instruct",
+#         },
+#         "gemma-3-4b": {
+#             "display_name": "Gemma 3 4B",
+#             "model_id": "google/gemma-3-4b",
+#         },
+#     }
 
-    if DEFAULT_MODEL in MODELS:
-        print(f"[STARTUP] Loading default model {DEFAULT_MODEL}...")
-        adapter = CausalLMAdapter(DEFAULT_MODEL, MODELS[DEFAULT_MODEL])
-        adapter._load_sync()
-        print(f"[STARTUP] {DEFAULT_MODEL} ready")
+#     if DEFAULT_MODEL in MODELS:
+#         print(f"[STARTUP] Loading default model {DEFAULT_MODEL}...")
+#         adapter = CausalLMAdapter(DEFAULT_MODEL, MODELS[DEFAULT_MODEL])
+#         adapter._load_sync()
+#         print(f"[STARTUP] {DEFAULT_MODEL} ready")
