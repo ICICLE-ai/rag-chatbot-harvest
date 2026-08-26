@@ -8,6 +8,7 @@ dependencies = [
     "pydantic",
     "transformers>=5.12.1",
     "torch>=2.12.1",
+    "accelerate>=1.14.0",
 ]
 
 [build-system]

@@ -1,0 +1,111 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: model-service
+  labels:
+    app: model-service
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: model-service
+  template:
+    metadata:
+      labels:
+        app: model-service
+    spec:
+      containers:
+        - name: model-service
+          image: ghcr.io/icicle-ai/rag-chatbot-harvest-model-service:ff5362ee
+          imagePullPolicy: IfNotPresent
+
+          ports:
+            - name: http
+              containerPort: 8002
+
+          env:
+          - name: PORT
+            value: "8002"
+
+          - name: DEFAULT_MODEL
+            value: "qwen-2.5-1.5b"
+
+          - name: MODEL_BACKEND
+            value: "vllm"
+
+          - name: VLLM_BASE_URL
+            value: "http://vllm-service:8000"
+            
+          startupProbe:
+            httpGet:
+              path: /health
+              port: 8002
+            periodSeconds: 10
+            timeoutSeconds: 5
+            failureThreshold: 60
+
+          readinessProbe:
+            httpGet:
+              path: /health
+              port: 8002
+            periodSeconds: 10
+            timeoutSeconds: 5
+            failureThreshold: 12
+
+          livenessProbe:
+            httpGet:
+              path: /health
+              port: 8002
+            periodSeconds: 30
+            timeoutSeconds: 5
+            failureThreshold: 5
+
+### --- Resource requests for HuggingFace
+          # resources:
+          #   requests:
+          #     cpu: "2"
+          #     memory: "16Gi"
+          #     nvidia.com/gpu: "1"
+          #   limits:
+          #     cpu: "4"
+          #     memory: "24Gi"
+          #     nvidia.com/gpu: "1"
+
+### --- Resource requests for vLLM 
+          resources:
+            requests:
+              cpu: "250m"
+              memory: "512Mi"
+              nvidia.com/gpu: "1"
+            limits:
+              cpu: "1"
+              memory: "1Gi"
+              nvidia.com/gpu: "1"
+
+### --- Comment these out for vLLM inference
+      #     volumeMounts:
+      #       - name: dshm
+      #         mountPath: /dev/shm
+
+      # volumes:
+      #   - name: dshm
+      #     emptyDir:
+      #       medium: Memory
+      #       sizeLimit: 2Gi
+### ------------------------------------------
+
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: model-service
+  labels:
+    app: model-service
+spec:
+  selector:
+    app: model-service
+  ports:
+    - name: http
+      port: 8002
+      targetPort: 8002
+  type: ClusterIP

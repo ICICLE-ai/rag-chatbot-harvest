@@ -4,6 +4,11 @@ from sqlmodel import Session, select
 
 from api_service.db.models import User, ChatSession, Message, UserPreference
 from datetime import timezone, datetime
+from api_service.instrumentation import incr, log_event
+from sqlalchemy.exc import SQLAlchemyError
+from fastapi import HTTPException
+
+SERVICE_NAME = "api-service"
 
 
 def create_user(session: Session, username: str) -> User:
@@ -92,23 +97,66 @@ def create_message(
         if existing is not None:
             return existing
 
-    message = Message(
-        chat_id=chat_id,
-        sequence_number=get_next_sequence_number(session, chat_id),
-        role=role,
-        content=content,
-        model_key=model_key,
-        request_id=request_id,
-        status=status,
-        input_tokens=input_tokens,
-        output_tokens=output_tokens,
-        latency_ms=latency_ms,
-    )
+    # message = Message(
+    #     chat_id=chat_id,
+    #     sequence_number=get_next_sequence_number(session, chat_id),
+    #     role=role,
+    #     content=content,
+    #     model_key=model_key,
+    #     request_id=request_id,
+    #     status=status,
+    #     input_tokens=input_tokens,
+    #     output_tokens=output_tokens,
+    #     latency_ms=latency_ms,
+    # )
+    # sequence_number = get_next_sequence_number(session, chat_id)
+    try:
+        message = Message(
+            chat_id=chat_id,
+            sequence_number=get_next_sequence_number(session, chat_id),
+            role=role,
+            content=content,
+            model_key=model_key,
+            request_id=request_id,
+            status=status,
+            input_tokens=input_tokens,
+            output_tokens=output_tokens,
+            latency_ms=latency_ms,
+        )
 
-    session.add(message)
-    session.commit()
-    session.refresh(message)
-    return message
+        session.add(message)
+        session.commit()
+        session.refresh(message)
+        return message
+    
+    except SQLAlchemyError as exc:
+        session.rollback()
+
+        incr(
+            "db_write_failure_count",
+            service=SERVICE_NAME,
+            table="messages",
+            operation="insert",
+            error_type=type(exc).__name__,
+        )
+
+        log_event(
+            "db_write_failed",
+            service=SERVICE_NAME,
+            request_id=message.request_id,
+            chat_id=chat_id,
+            status="error",
+            error_type=type(exc).__name__,
+            error=str(exc),
+            table="messages",
+            operation="insert",
+        )
+
+        raise HTTPException(
+            status_code=503,
+            detail="Database write failed while saving message.",
+        )
+        
 
 
 def get_messages(
@@ -118,17 +166,45 @@ def get_messages(
     before_sequence: Optional[int] = None,
     after_sequence: Optional[int] = None,
 ) -> list[Message]:
-    statement = select(Message).where(Message.chat_id == chat_id)
+    try:
+        statement = select(Message).where(Message.chat_id == chat_id)
+        # The parameter names still say sequence for API compatibility,
+        # but the current schema orders/paginates by Message.id.
+        if before_sequence is not None:
+            statement = statement.where(Message.id < before_sequence)
 
-    if before_sequence is not None:
-        statement = statement.where(Message.id < before_sequence)
+        if after_sequence is not None:
+            statement = statement.where(Message.id > after_sequence)
 
-    if after_sequence is not None:
-        statement = statement.where(Message.id > after_sequence)
+        statement = statement.order_by(Message.id.asc()).limit(limit)
 
-    statement = statement.order_by(Message.id.asc()).limit(limit)
+        return list(session.exec(statement).all())
+    
+    except SQLAlchemyError as exc:
+        incr(
+            "db_read_failure_count",
+            service=SERVICE_NAME,
+            table="messages",
+            operation="select",
+            error_type=type(exc).__name__,
+        )
 
-    return list(session.exec(statement).all())
+        log_event(
+            "db_read_failed",
+            service=SERVICE_NAME,
+            request_id=Message.request_id,
+            chat_id=chat_id,
+            status="error",
+            error_type=type(exc).__name__,
+            error=str(exc),
+            table="messages",
+            operation="select",
+        )
+
+        raise HTTPException(
+            status_code=503,
+            detail="Database read failed while retrieving messages.",
+        )
 
 
 def get_user(session: Session, user_id: int) -> User | None:

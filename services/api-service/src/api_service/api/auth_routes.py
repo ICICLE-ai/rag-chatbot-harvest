@@ -3,6 +3,7 @@ from fastapi.responses import RedirectResponse, JSONResponse
 from .. import tapis_auth_service as svc
 from api_service.db.database import get_session
 from api_service.db.crud import get_user_by_username, create_user
+import os
 
 router = APIRouter()
 
@@ -40,9 +41,16 @@ def callback(request: Request, code: str = "", state: str = "", error: str = "")
     request.session["username"] = username
     request.session["access_token"] = access_token
     request.session["refresh_token"] = refresh_token
+    
+    frontend_url = os.getenv("FRONTEND_URL", "http://localhost:8081").rstrip("/")
 
-    # Redirect with token in URL so frontend can store it
-    return RedirectResponse(f"http://localhost:8081?token={access_token}&user_id={user.id}", status_code=303)
+    return RedirectResponse(
+        f"{frontend_url}?token={access_token}&user_id={user.id}",
+        status_code=303,
+)
+
+    # # Redirect with token in URL so frontend can store it
+    # return RedirectResponse(f"http://localhost:8081?token={access_token}&user_id={user.id}", status_code=303)
 
 
 @router.get("/auth/logout")

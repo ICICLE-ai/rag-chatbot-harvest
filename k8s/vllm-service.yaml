@@ -1,0 +1,104 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: vllm-service
+  labels:
+    app: vllm-service
+
+spec:
+  replicas: 1
+
+  selector:
+    matchLabels:
+      app: vllm-service
+
+  template:
+    metadata:
+      labels:
+        app: vllm-service
+
+    spec:
+      containers:
+        - name: vllm-service
+          image: vllm/vllm-openai:latest
+          imagePullPolicy: IfNotPresent
+
+          command:
+            - /bin/sh
+            - -c
+
+          args:
+            - >
+              vllm serve Qwen/Qwen2.5-1.5B-Instruct
+              --host 0.0.0.0
+              --port 8000
+              --dtype auto
+              --gpu-memory-utilization 0.85
+
+          ports:
+            - name: http
+              containerPort: 8000
+
+          startupProbe:
+            httpGet:
+              path: /health
+              port: 8000
+            periodSeconds: 10
+            timeoutSeconds: 5
+            failureThreshold: 90
+
+          readinessProbe:
+            httpGet:
+              path: /health
+              port: 8000
+            periodSeconds: 10
+            timeoutSeconds: 5
+            failureThreshold: 12
+
+          livenessProbe:
+            httpGet:
+              path: /health
+              port: 8000
+            periodSeconds: 30
+            timeoutSeconds: 5
+            failureThreshold: 5
+
+          resources:
+            requests:
+              cpu: "2"
+              memory: "8Gi"
+              nvidia.com/gpu: "1"
+
+            limits:
+              cpu: "4"
+              memory: "16Gi"
+              nvidia.com/gpu: "1"
+
+          volumeMounts:
+            - name: dshm
+              mountPath: /dev/shm
+
+      volumes:
+        - name: dshm
+          emptyDir:
+            medium: Memory
+            sizeLimit: 2Gi
+
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: vllm-service
+  labels:
+    app: vllm-service
+
+spec:
+  selector:
+    app: vllm-service
+
+  ports:
+    - name: http
+      port: 8000
+      targetPort: 8000
+
+  type: ClusterIP

@@ -6,8 +6,14 @@ import { Stack } from "expo-router";
 import { useEffect, useState } from "react";
 import { Platform, View } from "react-native";
 
-const AUTH_ME_URL = "http://localhost:8000/auth/me";
-const AUTH_START_URL = "http://localhost:8000/auth/start";
+// const AUTH_ME_URL = "http://localhost:8000/auth/me";
+// const AUTH_START_URL = "http://localhost:8000/auth/start";
+
+const API_BASE_URL =
+  process.env.EXPO_PUBLIC_API_BASE_URL || "http://localhost:8000";
+
+const AUTH_ME_URL = `${API_BASE_URL}/auth/me`;
+const AUTH_START_URL = `${API_BASE_URL}/auth/start`;
 
 function ThemedApp() {
   const { colors, isDark } = useTheme();

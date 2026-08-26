@@ -4,6 +4,7 @@ import time
 
 import httpx
 
+from websocket_service.instrumentation import incr
 from websocket_service.schemas import ModelOutput
 
 
@@ -79,21 +80,33 @@ async def get_model_response(
             model_key=data.get("model_key", model_key),
             input_tokens=usage.get("input_tokens"),
             output_tokens=usage.get("output_tokens"),
-            latency_ms=float(response_latency_ms),
+            latency_ms=data.get("latency_ms") or 0.0,
             status=data.get("status", "success"),
             error=data.get("error"),
             finish_reason=None,
         )
 
-    except Exception as e:
-        fallback_latency_ms = (time.perf_counter() - start_time) * 1000
-        
+    except httpx.TimeoutException as e:
+        incr("model_service_timeout_count")
+
         return ModelOutput(
             text="",
             model_key=model_key,
             input_tokens=0,
             output_tokens=0,
-            latency_ms=fallback_latency_ms,
+            latency_ms=(time.perf_counter() - start_time) * 1000,
+            status="error",
+            error=str(e),
+            finish_reason="timeout",
+        )
+
+    except Exception as e:
+        return ModelOutput(
+            text="",
+            model_key=model_key,
+            input_tokens=0,
+            output_tokens=0,
+            latency_ms=0.0,
             status="error",
             error=str(e),
             finish_reason="error",
