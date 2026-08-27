@@ -16,7 +16,7 @@ spec:
     spec:
       containers:
         - name: rag-service
-          image: ghcr.io/icicle-ai/rag-chatbot-harvest-rag-service:a428ac2
+          image: ghcr.io/icicle-ai/rag-chatbot-harvest-rag-service:8a0cf3c
           imagePullPolicy: IfNotPresent
           ports:
             - name: http

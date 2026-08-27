@@ -16,7 +16,7 @@ spec:
     spec:
       containers:
         - name: websocket-service
-          image: ghcr.io/icicle-ai/rag-chatbot-harvest-websocket-service:08457cc0
+          image: ghcr.io/icicle-ai/rag-chatbot-harvest-websocket-service:8a0cf3c
           imagePullPolicy: IfNotPresent
 
           ports:
