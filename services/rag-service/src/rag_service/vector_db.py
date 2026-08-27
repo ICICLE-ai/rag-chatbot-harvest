@@ -1,5 +1,4 @@
 from typing import List, Dict, Any, Optional
-import uuid
 import httpx
 from . import config
 from . import embedding
@@ -49,7 +48,7 @@ async def store_chunks(
         if topic:
             payload["topic"] = topic
         points.append({
-            "id": str(uuid.uuid4()),
+            "id": f"{user_id}_{doc_id}_{i}",
             "vector": vec,
             "payload": payload,
         })
