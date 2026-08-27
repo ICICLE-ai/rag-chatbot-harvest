@@ -1,133 +1,105 @@
 from typing import List, Dict, Any, Optional
 import httpx
 from . import config
-from . import embedding
-import asyncio
-import time
 
-async def store_chunks(
-    chunks: List[str],
-    user_id: str,
-    doc_id: str,
-    topic: Optional[str] = None,
-    collection: str = None,
+DEFAULT_COLLECTION = "rag_documents"
+UPSERT_BATCH_SIZE = 20
+TIMEOUT = 120.0
+
+
+def _headers(tapis_token: str = "") -> dict:
+    token = tapis_token or config.TAPIS_JWT
+    return {
+        "X-Tapis-Token": token,
+        "Content-Type": "application/json",
+    }
+
+
+def _client() -> httpx.AsyncClient:
+    return httpx.AsyncClient(timeout=TIMEOUT)
+
+
+async def ensure_collection(
     tapis_token: str = "",
-) -> List[Dict[str, Any]]:
-    """
-    Embed each chunk via the ICICLE embedding service, then store
-    each (vector, chunk) pair in the vector DB.
-    """
-    if collection is None:
-        collection = config.DEFAULT_COLLECTION
-
-    # Time the embedding
-    t1 = time.time()
-    vectors = await embedding.embed_texts(chunks, input_type="document", tapis_token=tapis_token)
-    t_embed = time.time() - t1
-    print(f"[PERF] Embedding {len(chunks)} chunks took {t_embed:.2f}s")
-
-    vectors = await embedding.embed_texts(chunks, input_type="document",tapis_token=tapis_token)
-
-    if len(vectors) != len(chunks):
-        raise RuntimeError(
-            f"Embedding mismatch: got {len(vectors)} vectors for {len(chunks)} chunks"
-        )
-
-    stored = []
-    url = f"{config.ICICLE_VECTOR_DB_URL}/v1/embeddings"
-    # Time the storage
-    t2 = time.time()
-
-    async def store_one(client, chunk_text, vector):
-        payload = {
-            "collection": collection,
-            "embedding_model": "Qwen/Qwen3-Embedding-0.6B-GGUF",
-            "embedding": vector,
-            "topic": topic or "default",
-            "chunks": [chunk_text],
-            "metadata": {
-                 "user_id": user_id,
-                 "doc_id": doc_id,
-                },
-            }
-        print(f"[DEBUG] sending metadata: {payload['metadata']}")
-
+    collection: str = DEFAULT_COLLECTION,
+    vector_size: int = 1024,
+    distance: str = "Cosine",
+) -> Dict[str, Any]:
+    payload = {
+        "collection": collection,
+        "vector_size": vector_size,
+        "distance": distance,
+        "embedding_model": config.EMBEDDING_MODEL,
+    }
+    async with _client() as client:
         response = await client.post(
-            url,
-            headers=embedding._icicle_headers(tapis_token),
+            f"{config.ICICLE_VECTOR_DB_URL}/v1/collections",
+            headers=_headers(tapis_token),
             json=payload,
         )
+        if response.status_code in (200, 201, 409):
+            try:
+                return response.json()
+            except Exception:
+                return {"status": "ok", "code": response.status_code}
         response.raise_for_status()
         return response.json()
 
-    async with httpx.AsyncClient(timeout=60.0) as client:
-        stored = await asyncio.gather(
-            *[store_one(client, ct, v) for ct, v in zip(chunks, vectors)]
-        )
-    t_storage = time.time() - t2
-    print(f"[PERF] Storing {len(chunks)} chunks took {t_storage:.2f}s")
-    return stored
 
-
-async def search(
-    query: str,
-    user_id: str,
-    topic: Optional[str] = None,
-    collection: str = None,
-    top_k: int = None,
-    use_mmr: bool = True,
-    min_score: float = 0.5,
+async def upsert_points(
+    points: List[Dict[str, Any]],
     tapis_token: str = "",
+    collection: str = DEFAULT_COLLECTION,
+) -> Dict[str, Any]:
+    if not points:
+        return {"upserted": 0}
+
+    total_upserted = 0
+    last_response: Dict[str, Any] = {}
+
+    async with _client() as client:
+        for i in range(0, len(points), UPSERT_BATCH_SIZE):
+            batch = points[i:i + UPSERT_BATCH_SIZE]
+            payload = {
+                "collection": collection,
+                "points": batch,
+                "embedding_model": config.EMBEDDING_MODEL,
+            }
+            response = await client.post(
+                f"{config.ICICLE_VECTOR_DB_URL}/v1/collections/{collection}/points/upsert",
+                headers=_headers(tapis_token),
+                json=payload,
+            )
+            response.raise_for_status()
+            last_response = response.json() if response.content else {}
+            total_upserted += len(batch)
+
+    last_response["upserted"] = total_upserted
+    return last_response
+
+
+async def search_points(
+    query_embedding: List[float],
+    top_k: int = 5,
+    filter: Optional[Dict[str, Any]] = None,
+    tapis_token: str = "",
+    collection: str = DEFAULT_COLLECTION,
 ) -> List[Dict[str, Any]]:
-    """Embed the query, then hit /v1/retrieve for top-k similar chunks.
-    Filters out chunks below `min_score` (default 0.5) — negative or very
-    low scores mean the vector service found nothing genuinely relevant.
-    """
-    if collection is None:
-        collection = config.DEFAULT_COLLECTION
-    if top_k is None:
-        top_k = config.TOP_K
-
-    vectors = await embedding.embed_texts([query], input_type="query", tapis_token=tapis_token)
-    if not vectors:
-        raise RuntimeError("Embedding returned no vector for query")
-
-    payload = {
+    payload: Dict[str, Any] = {
         "collection": collection,
-        "query_embedding": vectors[0],
-        "topic": topic or "default",
+        "query_embedding": query_embedding,
         "top_k": top_k,
+        "embedding_model": config.EMBEDDING_MODEL,
     }
+    if filter:
+        payload["filter"] = filter
 
-    url = f"{config.ICICLE_VECTOR_DB_URL}/v1/retrieve"
-
-    async with httpx.AsyncClient(timeout=30.0) as client:
-        response = await client.post(url, headers=embedding._icicle_headers(tapis_token), json=payload)
+    async with _client() as client:
+        response = await client.post(
+            f"{config.ICICLE_VECTOR_DB_URL}/v1/collections/{collection}/points/search",
+            headers=_headers(tapis_token),
+            json=payload,
+        )
         response.raise_for_status()
         data = response.json()
-
-    results = []
-    for hit in data.get("results", []):
-        score = hit.get("score", 0.0)
-        if score < min_score:
-            continue  # skip weak matches — likely irrelevant
-        chunk_texts = hit.get("chunks", [])
-        text = chunk_texts[0] if chunk_texts else ""
-        results.append({
-            "text": text,
-            "score": score,
-            "doc_id": hit.get("metadata", {}).get("doc_id"),
-        })
-    return results
-
-
-async def delete_collection(collection: str = None,tapis_token: str = "") -> None:
-    """Wipe an entire collection (mostly for testing/cleanup)."""
-    if collection is None:
-        collection = config.DEFAULT_COLLECTION
-
-    url = f"{config.ICICLE_VECTOR_DB_URL}/v1/collections/{collection}/delete"
-
-    async with httpx.AsyncClient(timeout=30.0) as client:
-        response = await client.post(url, headers=embedding._icicle_headers(tapis_token))
-        response.raise_for_status()
+        return data.get("results", data.get("points", []))
