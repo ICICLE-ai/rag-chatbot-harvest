@@ -34,7 +34,7 @@ spec:
               value: "http://model-service:8002"
 
             - name: DEFAULT_MODEL
-              value: "qwen-2.5-1.5b"
+              value: "llama-3.2-3b"
 
           readinessProbe:
             httpGet:

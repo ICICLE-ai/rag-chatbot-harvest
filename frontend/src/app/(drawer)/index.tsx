@@ -8,6 +8,7 @@ import { useEffect, useRef, useState } from 'react';
 import { Animated, KeyboardAvoidingView, Platform, ScrollView, StyleSheet, Text, TextInput, TouchableOpacity, View } from 'react-native';
 import Markdown from 'react-native-markdown-display';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import * as DocumentPicker from 'expo-document-picker';
 
 
 function TypingDots({ color }: { color: string }) {
@@ -53,11 +54,12 @@ function TypingDots({ color }: { color: string }) {
 export default function Index() {
   const insets = useSafeAreaInsets();
   const { colors } = useTheme();
-  const { messages, isLoading, selectedModel, sendMessage, stopGeneration, regenerateMessage, retryUserMessage, editUserMessage } = useChat();
+  const { messages, isLoading, selectedModel, sendMessage, stopGeneration, regenerateMessage, retryUserMessage, editUserMessage, token, userId } = useChat();
   const [inputText, setInputText] = useState('');
   const [hoveredId, setHoveredId] = useState<string | null>(null);
   const [editingId, setEditingId] = useState<string | null>(null);
   const [editText, setEditText] = useState('');
+  const [uploadedDocs, setUploadedDocs] = useState<{name: string; type: string}[]>([]);
   const scrollViewRef = useRef<ScrollView>(null);
 
   const isSendingRef = useRef(false);
@@ -66,8 +68,9 @@ const handleSend = () => {
   if (!inputText.trim()) return;
   if (isSendingRef.current) return; 
   isSendingRef.current = true;
-  sendMessage(inputText);
+  sendMessage(inputText, uploadedDocs.length > 0 ? uploadedDocs : undefined);
   setInputText('');
+  setUploadedDocs([]);
   setTimeout(() => {
     isSendingRef.current = false; 
     scrollViewRef.current?.scrollToEnd({ animated: true });
@@ -102,10 +105,59 @@ const handleSend = () => {
     setEditText('');
   };
 
+  const handlePickDocument = async () => {
+  try {
+    const result = await DocumentPicker.getDocumentAsync({
+      type: ['application/pdf', 'text/plain'],
+    });
+
+    if (result.canceled) return;
+
+    const doc = result.assets[0];
+console.log('Picked document:', doc.name, doc.size);
+if (!userId) {
+  console.error('No user ID — user not logged in');
+  return;
+}
+
+console.log('Uploading with user_id:', userId);
+
+const formData = new FormData();
+formData.append('user_id', String(userId));
+
+const fileResponse = await fetch(doc.uri);
+const blob = await fileResponse.blob();
+formData.append('file', blob, doc.name);
+
+try {
+  const uploadResponse = await fetch(`${process.env.EXPO_PUBLIC_API_BASE_URL || 'http://localhost:8000'}/documents/upload`, {
+    method: 'POST',
+    body: formData,
+    headers: {
+      'Authorization': `Bearer ${token}`,
+    },
+  });
+
+
+  if (uploadResponse.ok) {
+    console.log('Document uploaded successfully');
+    const fileExt = doc.name.split('.').pop()?.toUpperCase() || 'FILE';
+    setUploadedDocs(prev => [...prev, { name: doc.name, type: fileExt }]);
+  } else {
+    console.error('Upload failed:', uploadResponse.status);
+  }
+} catch (uploadError) {
+  console.error('Upload error:', uploadError);
+}
+  } catch (error) {
+    console.error('Error picking document:', error);
+  }
+};
+
   const cancelEdit = () => {
     setEditingId(null);
     setEditText('');
-  };
+};
 
   return (
     <KeyboardAvoidingView
@@ -184,9 +236,28 @@ const handleSend = () => {
                     </View>
                   </View>
                 ) : msg.type === 'user' ? (
+                  <View style={{ alignItems: 'flex-end' }}>
+                    {msg.attachedDocs && msg.attachedDocs.length > 0 && (
+                      <View style={styles.messageDocsContainer}>
+                        {msg.attachedDocs.map((doc, i) => (
+                          <View key={i} style={[styles.messageDocCard, { backgroundColor: colors.surfaceRaised }]}>
+                            <Ionicons name="document-text" size={20} color={colors.brand} />
+                            <View style={styles.messageDocInfo}>
+                              <Text style={[styles.messageDocName, { color: colors.textPrimary }]} numberOfLines={1}>
+                                {doc.name}
+                              </Text>
+                              <Text style={[styles.messageDocType, { color: colors.textSecondary }]}>
+                                {doc.type}
+                              </Text>
+                            </View>
+                          </View>
+                        ))}
+                      </View>
+                    )}
                   <View style={[styles.messageBubble, { backgroundColor: colors.brand }]}>
                     <Text style={[styles.messageText, { color: colors.onBrand }]}>{msg.text}</Text>
                   </View>
+                </View>
                ) : (
                   <View style={styles.botMessageContent}>
                     <Markdown
@@ -245,6 +316,24 @@ const handleSend = () => {
             : { marginBottom: Math.max(insets.bottom, 20), marginHorizontal: 16 },
         ]}
       >
+        {uploadedDocs.length > 0 && (
+  <View style={styles.docChipsContainer}>
+    {uploadedDocs.map((doc, i) => (
+      <View key={i} style={[styles.docChip, { backgroundColor: colors.surfaceRaised }]}>
+        <Text style={[styles.docChipName, { color: colors.textPrimary }]} numberOfLines={1}>
+          {doc.name}
+        </Text>
+        <Text style={[styles.docChipType, { color: colors.textSecondary }]}>{doc.type}</Text>
+        <TouchableOpacity
+          onPress={() => setUploadedDocs(prev => prev.filter((_, idx) => idx !== i))}
+          style={styles.docChipRemove}
+        >
+          <Ionicons name="close" size={14} color={colors.textSecondary} />
+        </TouchableOpacity>
+      </View>
+    ))}
+  </View>
+)}
         <TextInput
           style={[styles.input, { color: colors.textPrimary }]}
           placeholder="Write a message..."
@@ -256,7 +345,7 @@ const handleSend = () => {
           editable={!isLoading}
         />
         <View style={styles.bottomActions}>
-          <TouchableOpacity style={styles.iconButton}>
+          <TouchableOpacity style={styles.iconButton} onPress={handlePickDocument}>
             <Ionicons name="add" size={22} color={colors.textPrimary} />
           </TouchableOpacity>
           <TouchableOpacity style={styles.modelSelector}>
@@ -461,4 +550,57 @@ const styles = StyleSheet.create({
     height: 12,
     borderRadius: 2,
   },
+  docChipsContainer: {
+  flexDirection: 'row',
+  flexWrap: 'wrap',
+  gap: 8,
+  marginBottom: 10,
+},
+docChip: {
+  flexDirection: 'row',
+  alignItems: 'center',
+  paddingHorizontal: 10,
+  paddingVertical: 6,
+  borderRadius: 12,
+  gap: 6,
+  maxWidth: 200,
+},
+docChipName: {
+  fontSize: 12,
+  fontWeight: '500',
+  maxWidth: 130,
+},
+docChipType: {
+  fontSize: 10,
+  fontWeight: '600',
+},
+docChipRemove: {
+  padding: 2,
+},
+messageDocsContainer: {
+  flexDirection: 'column',
+  gap: 6,
+  marginBottom: 6,
+  alignItems: 'flex-end',
+},
+messageDocCard: {
+  flexDirection: 'row',
+  alignItems: 'center',
+  paddingHorizontal: 12,
+  paddingVertical: 10,
+  borderRadius: 12,
+  gap: 10,
+  maxWidth: 280,
+},
+messageDocInfo: {
+  flex: 1,
+},
+messageDocName: {
+  fontSize: 13,
+  fontWeight: '600',
+},
+messageDocType: {
+  fontSize: 11,
+  marginTop: 2,
+},
 });

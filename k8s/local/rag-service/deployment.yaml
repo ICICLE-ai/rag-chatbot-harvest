@@ -1,0 +1,41 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: rag-service
+  labels:
+    app: rag-service
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: rag-service
+  template:
+    metadata:
+      labels:
+        app: rag-service
+    spec:
+      containers:
+      - name: rag-service
+        image: ghcr.io/icicle-ai/rag-chatbot-harvest-rag-service:latest
+        imagePullPolicy: Always
+        ports:
+        - containerPort: 8003
+        env:
+        - name: PORT
+          value: "8003"
+        - name: ICICLE_EMBEDDING_URL
+          value: "https://icicleaiembedserver.pods.icicleai.tapis.io/v1/embed"
+        - name: ICICLE_VECTOR_DB_URL
+          value: "https://icicleaivecserver.pods.icicleai.tapis.io"
+        - name: TAPIS_JWT
+          valueFrom:
+            secretKeyRef:
+              name: rag-secrets
+              key: TAPIS_JWT
+        resources:
+          requests:
+            cpu: "500m"
+            memory: "1Gi"
+          limits:
+            cpu: "2"
+            memory: "4Gi"

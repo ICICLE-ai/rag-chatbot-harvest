@@ -1,0 +1,112 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: vllm-llama
+  labels:
+    app: vllm-llama
+
+spec:
+  replicas: 1
+
+  selector:
+    matchLabels:
+      app: vllm-llama
+
+  template:
+    metadata:
+      labels:
+        app: vllm-llama
+
+    spec:
+      containers:
+        - name: vllm
+          image: vllm/vllm-openai:latest
+          imagePullPolicy: IfNotPresent
+
+          command:
+            - /bin/sh
+            - -c
+
+          args:
+            - >
+              vllm serve meta-llama/Llama-3.2-3B-Instruct
+              --host 0.0.0.0
+              --port 8000
+              --dtype auto
+              --gpu-memory-utilization 0.90
+              --max-model-len 8192
+
+          ports:
+            - name: http
+              containerPort: 8000
+
+          env:
+            - name: HUGGING_FACE_HUB_TOKEN
+              valueFrom:
+                secretKeyRef:
+                  name: rag-secrets
+                  key: HF_TOKEN
+                  optional: true
+
+          startupProbe:
+            httpGet:
+              path: /health
+              port: 8000
+            periodSeconds: 10
+            timeoutSeconds: 5
+            failureThreshold: 90
+
+          readinessProbe:
+            httpGet:
+              path: /health
+              port: 8000
+            periodSeconds: 10
+            timeoutSeconds: 5
+            failureThreshold: 12
+
+          livenessProbe:
+            httpGet:
+              path: /health
+              port: 8000
+            periodSeconds: 30
+            timeoutSeconds: 5
+            failureThreshold: 5
+
+          resources:
+            requests:
+              cpu: "2"
+              memory: "8Gi"
+              nvidia.com/gpu: "1"
+            limits:
+              cpu: "4"
+              memory: "16Gi"
+              nvidia.com/gpu: "1"
+
+          volumeMounts:
+            - name: dshm
+              mountPath: /dev/shm
+
+      volumes:
+        - name: dshm
+          emptyDir:
+            medium: Memory
+            sizeLimit: 2Gi
+
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: vllm-llama-svc
+  labels:
+    app: vllm-llama
+
+spec:
+  selector:
+    app: vllm-llama
+
+  ports:
+    - name: http
+      port: 8000
+      targetPort: 8000
+
+  type: ClusterIP

@@ -13,6 +13,10 @@ from api_service.api.auth_routes import router as auth_router
 from api_service.config import load_tapis_config, APP_SECRET
 from api_service.instrumentation import get_metrics
 from api_service.api.context_builder import router as context_router
+from api_service.api.documents import router as documents_router
+from api_service.api.rag import router as rag_router
+from api_service.api.models import router as models_router
+
 
 FRONTEND_URL = os.getenv("FRONTEND_URL", "http://localhost:8081")
 from api_service.instrumentation import metrics_snapshot
@@ -59,3 +63,6 @@ app.include_router(preferences_router)
 app.include_router(usage_router)
 app.include_router(auth_router)
 app.include_router(context_router)
+app.include_router(documents_router)
+app.include_router(rag_router)
+app.include_router(models_router)

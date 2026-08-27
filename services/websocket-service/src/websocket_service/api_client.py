@@ -136,3 +136,38 @@ async def get_chat(chat_id: int) -> dict[str, Any]:
     )
     response.raise_for_status()
     return response.json()
+
+async def retrieve_rag_chunks(
+    user_id: int,
+    query: str,
+    state: Optional[str] = None,
+    top_k: int = 3,
+    tapis_token: str = "",
+) -> list[dict[str, Any]]:
+    """
+    Retrieve relevant document chunks from RAG service via api-service.
+    Returns empty list if no chunks found or if retrieval fails.
+    """
+    payload = {
+        "user_id": user_id,
+        "query": query,
+        "top_k": top_k,
+    }
+    
+    if state:
+        payload["state"] = state
+
+    try:
+        async with httpx.AsyncClient(timeout=10.0) as client:
+            response = await client.post(
+                f"{API_SERVICE_URL}/rag/retrieve",
+                json=payload,
+                headers={"X-Tapis-Token": tapis_token},
+            )
+        response.raise_for_status()
+        data = response.json()
+        return data.get("chunks", [])
+    except Exception as e:
+        # Log error but don't crash — missing RAG just means no doc grounding
+        print(f"RAG retrieval failed: {e}")
+        return []
