@@ -16,7 +16,7 @@ spec:
     spec:
       containers:
         - name: rag-service
-          image: ghcr.io/icicle-ai/rag-chatbot-harvest-rag-service:444077f
+          image: ghcr.io/icicle-ai/rag-chatbot-harvest-rag-service:1a4f5a6
           imagePullPolicy: IfNotPresent
           ports:
             - name: http
@@ -28,6 +28,13 @@ spec:
               value: "https://icicleaiembedserver.pods.icicleai.tapis.io/v1/embed"
             - name: ICICLE_VECTOR_DB_URL
               value: "https://icicleaivecserver.pods.icicleai.tapis.io"
+          startupProbe:
+            httpGet:
+              path: /health
+              port: 8003
+            periodSeconds: 10
+            timeoutSeconds: 5
+            failureThreshold: 60
           readinessProbe:
             httpGet:
               path: /health

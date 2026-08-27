@@ -3,7 +3,7 @@ import httpx
 from . import config
 from . import embedding
 
-DEFAULT_COLLECTION = "rag_documents"
+DEFAULT_COLLECTION = config.DEFAULT_COLLECTION
 UPSERT_BATCH_SIZE = 20
 TIMEOUT = 120.0
 
@@ -59,7 +59,7 @@ async def store_chunks(
             batch = points[i:i + UPSERT_BATCH_SIZE]
             body = {
                 "collection": collection,
-                "embedding_model": config.EMBEDDING_MODEL,
+                "embedding_model": config.EMBEDDING_MODEL_NAME,
                 "points": batch,
             }
             print(f"[STORE] Upserting batch {i // UPSERT_BATCH_SIZE + 1} ({len(batch)} points)...", flush=True)
@@ -98,7 +98,7 @@ async def search(
 
     body = {
         "collection": collection,
-        "embedding_model": config.EMBEDDING_MODEL,
+        "embedding_model": config.EMBEDDING_MODEL_NAME,
         "query_embedding": query_vector,
         "top_k": top_k,
         "filter": filter_dict,
