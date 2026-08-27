@@ -29,3 +29,4 @@ DEFAULT_COLLECTION = os.getenv("DEFAULT_COLLECTION", "agriculture")
 
 # How many chunks to retrieve per query
 TOP_K = int(os.getenv("TOP_K", "8"))
+MIN_SCORE = float(os.getenv("MIN_SCORE", "0.5"))
