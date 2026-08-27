@@ -19,26 +19,7 @@ def _headers(tapis_token: str = "") -> dict:
 def _client() -> httpx.AsyncClient:
     return httpx.AsyncClient(timeout=TIMEOUT)
 
-async def ensure_collection(
-    tapis_token: str = "",
-    collection: str = DEFAULT_COLLECTION,
-    vector_size: int = 1024,
-    distance: str = "Cosine",
-) -> None:
-    payload = {
-        "collection": collection,
-        "vector_size": vector_size,
-        "distance": distance,
-        "embedding_model": config.EMBEDDING_MODEL_NAME,
-    }
-    async with _client() as client:
-        response = await client.post(
-            f"{config.ICICLE_VECTOR_DB_URL}/v1/collections",
-            headers=_headers(tapis_token),
-            json=payload,
-        )
-        if response.status_code not in (200, 201, 409):
-            response.raise_for_status()
+
 async def store_chunks(
     chunks: List[str],
     user_id: str,
@@ -56,42 +37,35 @@ async def store_chunks(
     )
     print(f"[STORE] Got {len(vectors)} vectors", flush=True)
 
-    points = []
-    for i, (text, vec) in enumerate(zip(chunks, vectors)):
-        payload = {
-            "text": text,
-            "user_id": user_id,
-            "doc_id": doc_id,
-            "chunk_index": i,
-        }
-        if topic:
-            payload["topic"] = topic
-        points.append({
-            "id": f"{user_id}_{doc_id}_{i}",
-            "vector": vec,
-            "payload": payload,
-        })
-
-    total_stored = 0
+    stored = 0
     async with _client() as client:
-        for i in range(0, len(points), UPSERT_BATCH_SIZE):
-            batch = points[i:i + UPSERT_BATCH_SIZE]
-            body = {
+        for i, (text, vec) in enumerate(zip(chunks, vectors)):
+            payload = {
+                "embedding": vec,
                 "collection": collection,
+                "chunks": [text],
                 "embedding_model": config.EMBEDDING_MODEL_NAME,
-                "points": batch,
+                "metadata": {
+                    "user_id": user_id,
+                    "doc_id": doc_id,
+                    "chunk_index": i,
+                },
             }
-            print(f"[STORE] Upserting batch {i // UPSERT_BATCH_SIZE + 1} ({len(batch)} points)...", flush=True)
+            if topic:
+                payload["topic"] = topic
+
             response = await client.post(
-                f"{config.ICICLE_VECTOR_DB_URL}/v1/collections/{collection}/points/upsert",
+                f"{config.ICICLE_VECTOR_DB_URL}/v1/embeddings",
                 headers=_headers(tapis_token),
-                json=body,
+                json=payload,
             )
             response.raise_for_status()
-            total_stored += len(batch)
+            stored += 1
+            if stored % 10 == 0:
+                print(f"[STORE] Stored {stored}/{len(chunks)}...", flush=True)
 
-    print(f"[STORE] Stored {total_stored} points total", flush=True)
-    return {"stored": total_stored}
+    print(f"[STORE] Stored {stored} chunks total", flush=True)
+    return {"stored": stored}
 
 
 async def search(
@@ -111,56 +85,44 @@ async def search(
         return []
     query_vector = vectors[0]
 
-    filter_dict: Dict[str, Any] = {"user_id": user_id}
-    if topic:
-        filter_dict["topic"] = topic
-
-    body = {
-        "collection": collection,
-        "embedding_model": config.EMBEDDING_MODEL_NAME,
+    payload: Dict[str, Any] = {
         "query_embedding": query_vector,
+        "collection": collection,
         "top_k": top_k,
-        "filter": filter_dict,
+        "filter": {"conditions": {"user_id": user_id}},
     }
+    if topic:
+        payload["topic"] = topic
 
     async with _client() as client:
         response = await client.post(
-            f"{config.ICICLE_VECTOR_DB_URL}/v1/collections/{collection}/points/search",
+            f"{config.ICICLE_VECTOR_DB_URL}/v1/retrieve",
             headers=_headers(tapis_token),
-            json=body,
+            json=payload,
         )
         response.raise_for_status()
         data = response.json()
 
-    raw_results = data.get("results", data.get("points", []))
+    raw_results = data.get("results", [])
 
     results = []
     for r in raw_results:
-        payload = r.get("payload", {})
+        metadata = r.get("metadata", {}) or {}
         score = r.get("score", 0.0)
         if score < config.MIN_SCORE:
             continue
-        doc_id_raw = payload.get("doc_id", "")
+        chunks_list = r.get("chunks", [])
+        text = chunks_list[0] if chunks_list else ""
+        doc_id_raw = metadata.get("doc_id", "")
         doc_id_int = int(doc_id_raw) if str(doc_id_raw).isdigit() else None
         results.append({
-            "text": payload.get("text", ""),
+            "text": text,
             "score": score,
             "doc_id": doc_id_int,
         })
     return results
 
 
-async def delete_collection(
-    collection: str,
-    tapis_token: str = "",
-) -> Dict[str, Any]:
-    async with _client() as client:
-        response = await client.delete(
-            f"{config.ICICLE_VECTOR_DB_URL}/v1/collections/{collection}",
-            headers=_headers(tapis_token),
-        )
-        response.raise_for_status()
-        try:
-            return response.json()
-        except Exception:
-            return {"deleted": True}
+async def ensure_collection(*args, **kwargs) -> None:
+    # ICICLE auto-creates collections on first store, no-op
+    return None
