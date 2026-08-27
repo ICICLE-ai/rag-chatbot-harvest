@@ -54,18 +54,9 @@ def get_adapter(model_key: str):
         return _loaded_adapters[model_key]
 
     if MODEL_BACKEND == "vllm":
-        # Try vLLM first, fall back to HuggingFace if unreachable
-        import httpx
-        try:
-            httpx.get(f"{VLLM_BASE_URL}/health", timeout=2.0)
-            from model_service.adapters import VLLMAdapter
-            config["base_url"] = VLLM_BASE_URL
-            adapter = VLLMAdapter(model_key=model_key, config=config)
-            print(f"[ADAPTER] Using vLLM for {model_key}")
-        except Exception as e:
-            print(f"[ADAPTER] vLLM unreachable ({e}), falling back to HuggingFace")
-            from model_service.adapters import CausalLMAdapter
-            adapter = CausalLMAdapter(model_key=model_key, config=config)
+        from model_service.adapters import VLLMAdapter
+        config["base_url"] = VLLM_BASE_URL
+        adapter = VLLMAdapter(model_key=model_key, config=config)
     elif MODEL_BACKEND == "huggingface":
         from model_service.adapters import CausalLMAdapter
         adapter = CausalLMAdapter(model_key=model_key, config=config)
