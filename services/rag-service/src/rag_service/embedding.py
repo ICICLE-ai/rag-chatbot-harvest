@@ -4,7 +4,7 @@ import httpx
 from . import config
 
 BATCH_SIZE = 20
-TIMEOUT = 60.0
+TIMEOUT = 120.0
 
 
 def _icicle_headers(tapis_token: str = "") -> dict:

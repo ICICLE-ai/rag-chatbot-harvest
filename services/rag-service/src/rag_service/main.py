@@ -60,6 +60,7 @@ async def index_document(req: IndexRequest, request: Request):
     # Step 2: Send chunks to the vector service. It handles embedding
     # and storage in one call.
     try:
+        await vector_db.ensure_collection(tapis_token=tapis_token)
         await vector_db.store_chunks(
             chunks=chunks,
             user_id=str(req.user_id),

@@ -19,7 +19,26 @@ def _headers(tapis_token: str = "") -> dict:
 def _client() -> httpx.AsyncClient:
     return httpx.AsyncClient(timeout=TIMEOUT)
 
-
+async def ensure_collection(
+    tapis_token: str = "",
+    collection: str = DEFAULT_COLLECTION,
+    vector_size: int = 1024,
+    distance: str = "Cosine",
+) -> None:
+    payload = {
+        "collection": collection,
+        "vector_size": vector_size,
+        "distance": distance,
+        "embedding_model": config.EMBEDDING_MODEL_NAME,
+    }
+    async with _client() as client:
+        response = await client.post(
+            f"{config.ICICLE_VECTOR_DB_URL}/v1/collections",
+            headers=_headers(tapis_token),
+            json=payload,
+        )
+        if response.status_code not in (200, 201, 409):
+            response.raise_for_status()
 async def store_chunks(
     chunks: List[str],
     user_id: str,
