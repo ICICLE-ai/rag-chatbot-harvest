@@ -24,9 +24,9 @@ spec:
             - name: PORT
               value: "8001"
             - name: API_SERVICE_URL
-              value: "http://api-service:8000"
+              value: "http://api-service.sailab.svc.cluster.local:8000"
             - name: MODEL_SERVICE_URL
-              value: "http://model-service:8002"
+              value: "http://model-service.sailab.svc.cluster.local:8002"
           resources:
             requests:
               memory: "128Mi"

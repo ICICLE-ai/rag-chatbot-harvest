@@ -2,7 +2,7 @@ from typing import Optional
 
 from sqlmodel import Session, select
 
-from api_service.db.models import User, ChatSession, Message, UserPreference
+from api_service.db.models import User, ChatSession, Message, UserPreference, Document
 from datetime import timezone, datetime
 from api_service.instrumentation import incr, log_event
 from sqlalchemy.exc import SQLAlchemyError
@@ -358,3 +358,36 @@ def ensure_user(session: Session, username: str) -> User:
     if user is not None:
         return user
     return create_user(session, username)
+
+
+# Documents
+def create_document(
+    session: Session,
+    user_id: int,
+    filename: str,
+    filepath: str,
+    filetype: str,
+    state: Optional[str] = None,
+) -> Document:
+    doc = Document(
+        user_id=user_id,
+        filename=filename,
+        filepath=filepath,
+        filetype=filetype,
+        state=state,
+    )
+    session.add(doc)
+    session.commit()
+    session.refresh(doc)
+    return doc
+
+
+def mark_document_embedded(session: Session, doc_id: int) -> Optional[Document]:
+    doc = session.get(Document, doc_id)
+    if doc is None:
+        return None
+    doc.embedded = True
+    session.add(doc)
+    session.commit()
+    session.refresh(doc)
+    return doc

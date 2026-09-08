@@ -65,3 +65,15 @@ class UserPreference(SQLModel, table=True):
 
     created_at: datetime = Field(default_factory=now_utc)
     updated_at: datetime = Field(default_factory=now_utc)
+
+class Document(SQLModel, table=True):
+    __tablename__ = "documents"
+
+    id: Optional[int] = Field(default=None, primary_key=True)
+    user_id: int = Field(foreign_key="users.id", index=True)
+    filename: str
+    filepath: str
+    filetype: str
+    state: Optional[str] = Field(default=None, max_length=10, index=True)
+    embedded: bool = Field(default=False)
+    uploaded_at: datetime = Field(default_factory=now_utc)

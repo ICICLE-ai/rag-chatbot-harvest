@@ -44,6 +44,7 @@ async def get_model_response(
     max_new_tokens: int = 40, #local testing
     temperature: float = 0.7,
     system_prompt: str = "You are a helpful agricultural extension chatbot.",
+    rag_chunks: Optional[list[dict[str, Any]]] = None,
 ) -> ModelOutput:
     start_time = time.perf_counter()
     payload = {
@@ -52,6 +53,7 @@ async def get_model_response(
         "chat_id": chat_id,
         "current_message": current_message,
         "system_prompt": system_prompt,
+        "rag_chunks": rag_chunks or [],
         "generation_config": {
             "max_new_tokens": max_new_tokens,
             "temperature": temperature,

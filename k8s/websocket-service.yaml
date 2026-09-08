@@ -16,7 +16,7 @@ spec:
     spec:
       containers:
         - name: websocket-service
-          image: ghcr.io/icicle-ai/rag-chatbot-harvest-websocket-service:08457cc0
+          image: ghcr.io/icicle-ai/rag-chatbot-harvest-websocket-service:v1.0.0
           imagePullPolicy: IfNotPresent
 
           ports:
@@ -28,13 +28,13 @@ spec:
               value: "8001"
 
             - name: API_SERVICE_URL
-              value: "http://api-service:8000"
+              value: "http://api-service.sailab.svc.cluster.local:8000"
 
             - name: MODEL_SERVICE_URL
-              value: "http://model-service:8002"
+              value: "http://model-service.sailab.svc.cluster.local:8002"
 
             - name: DEFAULT_MODEL
-              value: "qwen-2.5-1.5b"
+              value: "llama-3.2-3b"
 
           readinessProbe:
             httpGet:

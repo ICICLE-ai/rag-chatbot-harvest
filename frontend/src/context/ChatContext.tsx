@@ -8,6 +8,7 @@ export type Message = {
   type: 'user' | 'bot';
   text: string;
   timestamp: number;
+  attachedDocs?: {name: string; type: string}[];
 };
 
 export type ChatListItem = {
@@ -19,8 +20,9 @@ type ChatContextType = {
   messages: Message[];
   isLoading: boolean;
   selectedModel: string;
+  token: string | null;
   setSelectedModel: (model: string) => void;
-  sendMessage: (text: string) => void;
+  sendMessage: (text: string, attachedDocs?: {name: string; type: string}[]) => void;
   stopGeneration: () => void;
   startNewChat: () => void;
   regenerateMessage: (messageId: string) => void;
@@ -42,11 +44,30 @@ const ChatContext = createContext<ChatContextType | undefined>(undefined);
 export function ChatProvider({ children }: { children: ReactNode }) {
   const [messages, setMessages] = useState<Message[]>([]);
   const [isLoading, setIsLoading] = useState(false);
-  const [selectedModel, setSelectedModel] = useState('qwen-2.5-1.5b');
+  const [selectedModel, setSelectedModel] = useState('');
   const [chatList, setChatList] = useState<ChatListItem[]>([]);
   const pendingBotMessageId = useRef<string | null>(null);
   const chatIdRef = useRef<number | null>(null);
 
+  const API_BASE = process.env.EXPO_PUBLIC_API_BASE_URL || 'http://localhost:8000';
+
+  // Fetch default model from backend on startup
+  useEffect(() => {
+    async function fetchDefaultModel() {
+      try {
+        const res = await fetch(`${API_BASE}/models`);
+        const data = await res.json();
+        if (data.default_model) {
+          setSelectedModel(data.default_model);
+          console.log('[MODEL] Using backend default:', data.default_model);
+        }
+      } catch (e) {
+        console.log('[MODEL] Failed to fetch default model:', e);
+      }
+    }
+    fetchDefaultModel();
+  }, []);
+  
   const { userId, token: initialToken } = useAuth();
   // Local copy of the token that can be silently updated when
   // useWebSocket refreshes it, without needing useAuth to re-fetch.
@@ -122,8 +143,9 @@ export function ChatProvider({ children }: { children: ReactNode }) {
     refreshChatList();
   };
 
-  const sendMessage = async (text: string) => {
-    if (!text.trim()) return;
+ const sendMessage = async (text: string, attachedDocs?: {name: string; type: string}[]) => {
+  console.log('[sendMessage] attachedDocs:', attachedDocs);  
+  if (!text.trim()) return;
 
     const resolvedChatId = await createChatIfNeeded();
 
@@ -145,6 +167,7 @@ export function ChatProvider({ children }: { children: ReactNode }) {
       type: 'user',
       text,
       timestamp: Date.now(),
+      attachedDocs,
     };
 
     setMessages((prev) => [...prev, userMessage]);
@@ -226,6 +249,7 @@ export function ChatProvider({ children }: { children: ReactNode }) {
         messages,
         isLoading,
         selectedModel,
+        token: currentToken,
         setSelectedModel,
         sendMessage,
         stopGeneration,

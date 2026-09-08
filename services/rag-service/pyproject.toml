@@ -1,0 +1,13 @@
+[project]
+name = "rag-service"
+version = "0.1.0"
+requires-python = ">=3.13"
+dependencies = [
+    "fastapi",
+    "uvicorn[standard]",
+    "pydantic",
+    "python-dotenv",
+    "httpx>=0.28.1",
+    "transformers",
+    "pymupdf",
+]

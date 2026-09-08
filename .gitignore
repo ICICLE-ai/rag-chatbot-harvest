@@ -77,3 +77,7 @@ frontend/.env
 # Expo generated type files
 frontend/expo-env.d.ts
 frontend/expo-env.ts
+
+# Uploaded documents
+services/api-service/src/uploaded_docs/
+services/api-service/uploaded_docs/
