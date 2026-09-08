@@ -16,7 +16,7 @@ spec:
     spec:
       containers:
         - name: api-service
-          image: ghcr.io/icicle-ai/rag-chatbot-harvest-api-service:ed2a2fd
+          image: ghcr.io/icicle-ai/rag-chatbot-harvest-api-service:v1.0.0
           imagePullPolicy: IfNotPresent
 
           ports:
@@ -61,10 +61,10 @@ spec:
                   key: APP_SECRET
             
             - name: RAG_SERVICE_URL
-              value: "http://rag-service:8003"
+              value: "http://rag-service.sailab.svc.cluster.local:8003"
 
             - name: MODEL_SERVICE_URL
-              value: "http://model-service:8002"
+              value: "http://model-service.sailab.svc.cluster.local:8002"
 
           readinessProbe:
             httpGet:
@@ -128,7 +128,7 @@ spec:
     spec:
       containers:
         - name: frontend
-          image: ghcr.io/icicle-ai/rag-chatbot-harvest-frontend:08457cc0
+          image: ghcr.io/icicle-ai/rag-chatbot-harvest-frontend:v1.0.0
           imagePullPolicy: IfNotPresent
           ports:
             - name: http

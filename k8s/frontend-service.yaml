@@ -19,7 +19,7 @@ spec:
     spec:
       containers:
         - name: frontend
-          image: ghcr.io/icicle-ai/rag-chatbot-harvest-frontend:8a0cf3c
+          image: ghcr.io/icicle-ai/rag-chatbot-harvest-frontend:v1.0.0
           imagePullPolicy: IfNotPresent
 
           ports:

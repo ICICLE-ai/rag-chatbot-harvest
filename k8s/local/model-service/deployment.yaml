@@ -26,7 +26,7 @@ spec:
             - name: DEFAULT_MODEL
               value: "llama-3.2-3b"
             - name: VLLM_BASE_URL
-              value: "http://vllm-llama-svc:8000"
+              value: "http://vllm-llama-svc.sailab.svc.cluster.local:8000"
           readinessProbe:
             httpGet:
               path: /health

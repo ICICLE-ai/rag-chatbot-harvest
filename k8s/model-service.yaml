@@ -16,7 +16,7 @@ spec:
     spec:
       containers:
         - name: model-service
-          image: ghcr.io/icicle-ai/rag-chatbot-harvest-model-service:8072747
+          image: ghcr.io/icicle-ai/rag-chatbot-harvest-model-service:v1.0.0
           imagePullPolicy: IfNotPresent
 
           ports:
@@ -34,7 +34,7 @@ spec:
             value: "vllm"
 
           - name: VLLM_BASE_URL
-            value: "http://vllm-llama-svc:8000"
+            value: "http://vllm-llama-svc.sailab.svc.cluster.local:8000"
             
           startupProbe:
             httpGet:
