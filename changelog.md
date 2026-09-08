@@ -4,6 +4,11 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+## [2026.09.08] (Amrithaa)
+
+### Added
+- Added a 50-question agricultural prompt benchmark test against the production RAG pipeline using the deployed Llama 3.2 3B vLLM model, achieving 50/50 successful responses.
+
 ## [2026.08.22] (Amrithaa)
 
 ### Added

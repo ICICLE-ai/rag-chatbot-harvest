@@ -260,29 +260,100 @@ class CausalLMAdapter:
 # if __name__ != "__main__":
 #     import os
 
-#     DEFAULT_MODEL = os.getenv("DEFAULT_MODEL", "qwen-2.5-1.5b")
+class VLLMAdapter:
+    """Adapter that calls a remote vLLM OpenAI-compatible API."""
 
-#     MODELS = {
-#         "llama-3.2-1b-instruct": {
-#             "display_name": "Llama 3.2 1B Instruct",
-#             "model_id": "meta-llama/Llama-3.2-1B-Instruct",
-#         },
-#         "llama-3.2-3b": {
-#             "display_name": "Llama 3.2 3B",
-#             "model_id": "meta-llama/Llama-3.2-3B",
-#         },
-#         "qwen-2.5-1.5b": {
-#             "display_name": "Qwen 2.5 1.5B Instruct",
-#             "model_id": "Qwen/Qwen2.5-1.5B-Instruct",
-#         },
-#         "gemma-3-4b": {
-#             "display_name": "Gemma 3 4B",
-#             "model_id": "google/gemma-3-4b",
-#         },
-#     }
+    def __init__(self, model_key: str, config: dict):
+        self.model_key = model_key
+        self.model_id = config["model_id"]
+        self.base_url = config.get("base_url", "http://localhost:8000")
 
-#     if DEFAULT_MODEL in MODELS:
-#         print(f"[STARTUP] Loading default model {DEFAULT_MODEL}...")
-#         adapter = CausalLMAdapter(DEFAULT_MODEL, MODELS[DEFAULT_MODEL])
-#         adapter._load_sync()
-#         print(f"[STARTUP] {DEFAULT_MODEL} ready")
+    async def generate(self, model_input: ModelInput) -> ModelOutput:
+        import httpx
+        import time
+
+        start_time = time.perf_counter()
+
+        messages = [
+            {"role": msg.role, "content": msg.content}
+            for msg in model_input.messages
+        ]
+
+        payload = {
+            "model": self.model_id,
+            "messages": messages,
+            "max_tokens": model_input.max_new_tokens,
+            "temperature": model_input.temperature,
+        }
+
+        try:
+            async with httpx.AsyncClient(timeout=300.0) as client:
+                response = await client.post(
+                    f"{self.base_url}/v1/chat/completions",
+                    json=payload,
+                )
+                response.raise_for_status()
+                data = response.json()
+
+            choice = data["choices"][0]
+            usage = data.get("usage", {})
+            latency_ms = (time.perf_counter() - start_time) * 1000
+
+            return ModelOutput(
+                text=choice["message"]["content"],
+                model_key=self.model_key,
+                input_tokens=usage.get("prompt_tokens", 0),
+                output_tokens=usage.get("completion_tokens", 0),
+                latency_ms=latency_ms,
+                status="success",
+                error=None,
+                finish_reason=choice.get("finish_reason"),
+            )
+
+        except Exception as e:
+            latency_ms = (time.perf_counter() - start_time) * 1000
+            return ModelOutput(
+                text="",
+                model_key=self.model_key,
+                input_tokens=0,
+                output_tokens=0,
+                latency_ms=latency_ms,
+                status="error",
+                error=str(e),
+                finish_reason="error",
+            )
+
+
+# Load default model when module is imported (server startup)
+if __name__ != "__main__":
+    import os
+    
+    DEFAULT_MODEL = os.getenv("DEFAULT_MODEL", "llama-3.2-3b")
+    
+    MODELS = {
+        "llama-3.2-1b-instruct": {
+            "display_name": "Llama 3.2 1B Instruct",
+            "model_id": "meta-llama/Llama-3.2-1B-Instruct",
+        },
+        "llama-3.2-3b": {
+            "display_name": "Llama 3.2 3B",
+            "model_id": "meta-llama/Llama-3.2-3B",
+            "adapter": "vllm",
+        },
+        "qwen-2.5-1.5b": {
+            "display_name": "Qwen 2.5 1.5B Instruct",
+            "model_id": "Qwen/Qwen2.5-1.5B-Instruct",
+        },
+        "gemma-3-4b": {
+            "display_name": "Gemma 3 4B",
+            "model_id": "google/gemma-3-4b",
+        },
+    }
+    
+    if DEFAULT_MODEL in MODELS and MODELS[DEFAULT_MODEL].get("adapter") != "vllm":
+        print(f"[STARTUP] Loading default model {DEFAULT_MODEL}...")
+        adapter = CausalLMAdapter(DEFAULT_MODEL, MODELS[DEFAULT_MODEL])
+        adapter._load_sync()
+        print(f"[STARTUP] {DEFAULT_MODEL} ready")
+    elif DEFAULT_MODEL in MODELS:
+        print(f"[STARTUP] {DEFAULT_MODEL} uses vLLM adapter, no local loading needed")

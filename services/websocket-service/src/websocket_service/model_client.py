@@ -10,13 +10,13 @@ from websocket_service.schemas import ModelOutput
 
 MODEL_SERVICE_URL = os.getenv("MODEL_SERVICE_URL", "http://127.0.0.1:8002")
 
-DEFAULT_MODEL = os.getenv("DEFAULT_MODEL", "qwen-2.5-1.5b")
+DEFAULT_MODEL = os.getenv("DEFAULT_MODEL", "llama-3.2-3b")
 
 MODELS = {
     "llama-3.2-1b-instruct": {
         "display_name": "Llama 3.2 1B Instruct",
         "adapter": "model-service",
-        "enabled": True,
+        "enabled": False,
     },
     "llama-3.2-3b": {
         "display_name": "Llama 3.2 3B",
@@ -26,7 +26,7 @@ MODELS = {
     "qwen-2.5-1.5b": {
         "display_name": "Qwen 2.5 1.5B Instruct",
         "adapter": "model-service",
-        "enabled": True,
+        "enabled": False,
     },
     "gemma-3-4b": {
         "display_name": "Gemma 3 4B",
@@ -44,6 +44,7 @@ async def get_model_response(
     max_new_tokens: int = 40, #local testing
     temperature: float = 0.7,
     system_prompt: str = "You are a helpful agricultural extension chatbot.",
+    rag_chunks: Optional[list[dict[str, Any]]] = None,
 ) -> ModelOutput:
     start_time = time.perf_counter()
     payload = {
@@ -52,6 +53,7 @@ async def get_model_response(
         "chat_id": chat_id,
         "current_message": current_message,
         "system_prompt": system_prompt,
+        "rag_chunks": rag_chunks or [],
         "generation_config": {
             "max_new_tokens": max_new_tokens,
             "temperature": temperature,

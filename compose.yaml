@@ -13,6 +13,8 @@ services:
     environment:
       PORT: 8000
       DATABASE_URL: postgresql://harvestragbotdb:${DATABASE_PASSWORD:?DATABASE_PASSWORD is required}@harvestragbotdb.pods.icicleai.tapis.io:443/harvestragbotdb?sslmode=require
+      RAG_SERVICE_URL: http://rag-service:8003
+      MODEL_SERVICE_URL: http://model-service:8002
 
       APP_BASE_URL: http://localhost:8000
       TAPIS_CALLBACK_URL: http://localhost:8000/auth/callback
@@ -39,7 +41,7 @@ services:
       PORT: 8001
       API_SERVICE_URL: http://api-service:8000
       MODEL_SERVICE_URL: http://model-service:8002
-      DEFAULT_MODEL: qwen-2.5-1.5b
+      DEFAULT_MODEL: llama-3.2-1b-instruct
     ports:
       - "18001:8001"
     depends_on:
@@ -58,10 +60,29 @@ services:
     container_name: harvest-model-service
     environment:
       PORT: 8002
-      DEFAULT_MODEL: qwen-2.5-1.5b
+      DEFAULT_MODEL: llama-3.2-1b-instruct
+      MODEL_BACKEND: huggingface
+      VLLM_BASE_URL: http://vllm-llama:8000
     ports:
       - "18002:8002"
-    
+
+  rag-service:
+    image: harvest-rag-service:latest
+    build:
+      context: .
+      dockerfile: Dockerfile
+      target: python-service
+      args:
+        SERVICE_DIR: services/rag-service
+        APP_MODULE: rag_service.main:app
+    container_name: harvest-rag-service
+    environment:
+      PORT: 8003
+      ICICLE_EMBEDDING_URL: https://icicleaiembedserver.pods.icicleai.tapis.io/v1/embed
+      ICICLE_VECTOR_DB_URL: https://icicleaivecserver.pods.icicleai.tapis.io
+    ports:
+      - "18003:8003"
+
   frontend:
     image: harvest-frontend:latest
     build:

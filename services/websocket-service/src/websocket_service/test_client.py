@@ -14,7 +14,7 @@ async def test_chat():
             "type": "user_message",
             "request_id": "demo-001",
             "chat_id": None,
-            "model_key": "qwen-2.5-1.5b",
+            "model_key": "llama-3.2-3b",
             "message": "What is a pH level?",
             "max_new_tokens": 40,
             "temperature": 0.7

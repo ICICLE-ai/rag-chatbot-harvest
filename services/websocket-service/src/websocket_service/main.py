@@ -19,6 +19,7 @@ from websocket_service.api_client import (
     get_chat,
     update_chat_title,
     resolve_user_id,
+    retrieve_rag_chunks,  
 )
 from websocket_service.websocket_auth import verify_token
 from websocket_service.jwt_utils import username_from_token
@@ -333,6 +334,14 @@ async def chat_websocket(websocket: WebSocket):
                     current_stage = "waiting_for_message"
                     continue
 
+                current_stage = "retrieving_rag"
+                rag_chunks = await retrieve_rag_chunks(
+                    user_id=user_id,
+                    query=incoming.message,
+                    top_k=3,
+                    tapis_token=token,
+                )
+
                 ack_event = ServerAckEvent(
                     request_id=request_id,
                     message="Message received.",
@@ -363,6 +372,7 @@ async def chat_websocket(websocket: WebSocket):
                         max_new_tokens=incoming.max_new_tokens,
                         temperature=incoming.temperature,
                         system_prompt=SYSTEM_PROMPT,
+                        rag_chunks=rag_chunks,
                     )
                 )
 

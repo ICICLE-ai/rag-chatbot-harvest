@@ -26,6 +26,8 @@ spec:
                 secretKeyRef:
                   name: postgres-secret
                   key: DATABASE_URL
+            - name: RAG_SERVICE_URL
+              value: "http://rag-service:8003"
           readinessProbe:
             httpGet:
               path: /health

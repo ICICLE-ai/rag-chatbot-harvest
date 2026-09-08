@@ -23,6 +23,7 @@ class GenerateRequest(BaseModel):
     chat_id: Optional[int] = None
     current_message: str
     system_prompt: str = "You are a helpful agricultural extension chatbot."
+    rag_chunks: Optional[list[dict]] = None
     generation_config: Optional[GenerationConfig] = None
 
 
@@ -60,6 +61,7 @@ async def generate(payload: GenerateRequest):
             current_message=payload.current_message,
             model_key=payload.model_key,
             system_prompt=payload.system_prompt,
+            rag_chunks=payload.rag_chunks,
             token_budget=2000,
         )
 

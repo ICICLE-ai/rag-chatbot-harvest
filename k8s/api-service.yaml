@@ -16,7 +16,7 @@ spec:
     spec:
       containers:
         - name: api-service
-          image: ghcr.io/icicle-ai/rag-chatbot-harvest-api-service:d8dbf1f9
+          image: ghcr.io/icicle-ai/rag-chatbot-harvest-api-service:ed2a2fd
           imagePullPolicy: IfNotPresent
 
           ports:
@@ -48,9 +48,6 @@ spec:
             - name: TAPIS_CLIENT_ID
               value: "chatbot"
 
-            - name: FRONTEND_URL
-              value: "http://localhost:8081"
-
             - name: TAPIS_CLIENT_KEY
               valueFrom:
                 secretKeyRef:
@@ -62,6 +59,12 @@ spec:
                 secretKeyRef:
                   name: api-service-secret
                   key: APP_SECRET
+            
+            - name: RAG_SERVICE_URL
+              value: "http://rag-service:8003"
+
+            - name: MODEL_SERVICE_URL
+              value: "http://model-service:8002"
 
           readinessProbe:
             httpGet:

@@ -1,5 +1,3 @@
-# services/model-service/src/model_service/token_budget.py
-
 from typing import Optional
 from transformers import AutoTokenizer
 import httpx
@@ -61,9 +59,20 @@ def build_messages_within_budget(
     current_message: str,
     model_key: str,
     system_prompt: str,
+    rag_chunks: Optional[list[dict]] = None,
     token_budget: int = 2000,
 ) -> list[ChatMessage]:
     system_message = ChatMessage(role="system", content=system_prompt)
+    messages = [system_message]
+    
+    if rag_chunks:
+        chunks_text = "\n".join([f"- {chunk.get('text', '')}" for chunk in rag_chunks])
+        context_msg = ChatMessage(
+            role="system", 
+            content=f"The user has uploaded documents. When answering their question, use the following retrieved content. Always start your answer with 'According to the document you uploaded, ...' and reference the source:\n\n{chunks_text}"
+        )
+        messages.append(context_msg)
+
     current_user_message = ChatMessage(role="user", content=current_message)
 
     used_tokens = count_tokens(system_prompt, model_key) + count_tokens(current_message, model_key)
@@ -83,7 +92,7 @@ def build_messages_within_budget(
         used_tokens += msg_tokens
 
     print(f"[CONTEXT] Built {len(selected_messages)} messages within budget ({used_tokens} tokens used)")
-    return [system_message] + selected_messages + [current_user_message]
+    return messages + selected_messages + [current_user_message]
 
 
 async def build_context(
@@ -91,29 +100,47 @@ async def build_context(
     current_message: str,
     model_key: str,
     system_prompt: str = "You are a helpful assistant for OSU Extension Agents.",
+    rag_chunks: Optional[list[dict]] = None,
     token_budget: int = 2000,
 ) -> list[ChatMessage]:
     if chat_id is None:
         print("[CONTEXT] No chat_id, sending without history")
-        return [
-            ChatMessage(role="system", content=system_prompt),
-            ChatMessage(role="user", content=current_message),
-        ]
+        messages = [ChatMessage(role="system", content=system_prompt)]
+        
+        if rag_chunks:
+            chunks_text = "\n".join([f"- {chunk.get('text', '')}" for chunk in rag_chunks])
+            context_msg = ChatMessage(
+                role="system", 
+                content=f"The user has uploaded documents. When answering their question, use the following retrieved content. Always start your answer with 'According to the document you uploaded, ...' and reference the source:\n\n{chunks_text}"
+            )
+            messages.append(context_msg)
+        
+        messages.append(ChatMessage(role="user", content=current_message))
+        return messages
 
     raw_context = await fetch_raw_context(chat_id)
 
     if not raw_context or not raw_context.get("messages"):
         reason = "Context fetch failed" if raw_context is None else "Empty history"
         print(f"[CONTEXT] {reason}, sending without history")
-        return [
-            ChatMessage(role="system", content=system_prompt),
-            ChatMessage(role="user", content=current_message),
-        ]
+        messages = [ChatMessage(role="system", content=system_prompt)]
+        
+        if rag_chunks:
+            chunks_text = "\n".join([f"- {chunk.get('text', '')}" for chunk in rag_chunks])
+            context_msg = ChatMessage(
+                role="system", 
+                content=f"The user has uploaded documents. When answering their question, use the following retrieved content. Always start your answer with 'According to the document you uploaded, ...' and reference the source:\n\n{chunks_text}"
+            )
+            messages.append(context_msg)
+        
+        messages.append(ChatMessage(role="user", content=current_message))
+        return messages
 
     return build_messages_within_budget(
         history=raw_context["messages"],
         current_message=current_message,
         model_key=model_key,
         system_prompt=system_prompt,
+         rag_chunks=rag_chunks,
         token_budget=token_budget,
     )

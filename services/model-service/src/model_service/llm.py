@@ -1,3 +1,4 @@
+import os
 import time
 from model_service.schemas import ModelInput, ModelOutput
 from model_service.instrumentation import (
@@ -6,65 +7,39 @@ from model_service.instrumentation import (
     log_event,
     observe_latency,
 )
-from model_service.schemas import ModelInput, ModelOutput
-import os
-from model_service.vllm_adapter import VLLMAdapter
 
-MODEL_BACKEND = os.getenv(
-    "MODEL_BACKEND",
-    "huggingface",
-
-).strip().lower() 
+MODEL_BACKEND = os.getenv("MODEL_BACKEND", "vllm").strip().lower()
+VLLM_BASE_URL = os.getenv("VLLM_BASE_URL", "http://vllm-llama-svc:8000")
 
 SERVICE_NAME = "model-service"
+
 MODELS = {
     "llama-3.2-1b-instruct": {
         "display_name": "Llama 3.2 1B Instruct",
         "model_id": "meta-llama/Llama-3.2-1B-Instruct",
-        "adapter": "causal_lm",
-        "enabled": True,
+        "enabled": False,
     },
     "llama-3.2-3b": {
         "display_name": "Llama 3.2 3B",
-        "model_id": "meta-llama/Llama-3.2-3B",
-        "adapter": "causal_lm",
+        "model_id": "meta-llama/Llama-3.2-3B-Instruct",
         "enabled": True,
     },
     "qwen-2.5-1.5b": {
         "display_name": "Qwen 2.5 1.5B Instruct",
         "model_id": "Qwen/Qwen2.5-1.5B-Instruct",
-        "adapter": "causal_lm",
-        "enabled": True,
+        "enabled": False,
     },
     "gemma-3-4b": {
         "display_name": "Gemma 3 4B",
         "model_id": "google/gemma-3-4b-it",
-        "adapter": "gemma_or_multimodal",
         "enabled": False,
     },
 }
 
-DEFAULT_MODEL = "qwen-2.5-1.5b"
+DEFAULT_MODEL = os.getenv("DEFAULT_MODEL", "llama-3.2-3b")
 
 _loaded_adapters = {}
 
-# def format_messages(messages: list[ChatMessage]) -> str:
-#     """
-#     Basic prompt formatter for now.
-#     Later, each adapter can have its own formatter.
-#     """
-#     prompt_parts = []
-
-#     for message in messages:
-#         if message.role == "system":
-#             prompt_parts.append(f"System: {message.content}")
-#         elif message.role == "user":
-#             prompt_parts.append(f"User: {message.content}")
-#         elif message.role == "assistant":
-#             prompt_parts.append(f"Assistant: {message.content}")
-
-#     prompt_parts.append("Assistant:")
-#     return "\n".join(prompt_parts)
 
 def get_adapter(model_key: str):
     if model_key not in MODELS:
@@ -78,34 +53,19 @@ def get_adapter(model_key: str):
     if model_key in _loaded_adapters:
         return _loaded_adapters[model_key]
 
-    adapter_type = config["adapter"]
-
     if MODEL_BACKEND == "vllm":
-        adapter = VLLMAdapter(
-            model_key=model_key,
-            config=config,
-        )
-
+        from model_service.adapters import VLLMAdapter
+        config["base_url"] = VLLM_BASE_URL
+        adapter = VLLMAdapter(model_key=model_key, config=config)
     elif MODEL_BACKEND == "huggingface":
         from model_service.adapters import CausalLMAdapter
-        
-        if adapter_type == "causal_lm":
-            adapter = CausalLMAdapter(
-                model_key=model_key,
-                config=config,
-            )
-        else:
-            raise ValueError(
-                f"Adapter '{adapter_type}' is not implemented yet for {model_key}"
-            )
-
+        adapter = CausalLMAdapter(model_key=model_key, config=config)
     else:
-        raise ValueError(
-            f"Unsupported MODEL_BACKEND: {MODEL_BACKEND}"
-        )
+        raise ValueError(f"Unsupported MODEL_BACKEND: {MODEL_BACKEND}")
 
     _loaded_adapters[model_key] = adapter
     return adapter
+
 
 async def get_model_response(model_input: ModelInput) -> ModelOutput:
     start_time = time.perf_counter()
@@ -171,6 +131,7 @@ async def get_model_response(model_input: ModelInput) -> ModelOutput:
             )
 
         return output
+
     except TimeoutError as exc:
         latency_ms = elapsed_ms(start_time)
 
@@ -202,7 +163,7 @@ async def get_model_response(model_input: ModelInput) -> ModelOutput:
             error="Model generation timed out.",
             finish_reason="timeout",
         )
-        
+
     except Exception as e:
         latency_ms = (time.perf_counter() - start_time) * 1000
 
@@ -227,10 +188,10 @@ async def get_model_response(model_input: ModelInput) -> ModelOutput:
             model_key=model_input.model_key,
             status="error",
             error_type=type(e).__name__,
-            error=str(exc),
+            error=str(e),
             latency_ms=latency_ms,
         )
-        
+
         return ModelOutput(
             text="",
             model_key=model_input.model_key,
