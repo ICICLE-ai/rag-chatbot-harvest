@@ -328,7 +328,7 @@ class VLLMAdapter:
 if __name__ != "__main__":
     import os
     
-    DEFAULT_MODEL = os.getenv("DEFAULT_MODEL", "qwen-2.5-1.5b")
+    DEFAULT_MODEL = os.getenv("DEFAULT_MODEL", "llama-3.2-3b")
     
     MODELS = {
         "llama-3.2-1b-instruct": {

@@ -26,7 +26,7 @@ WS_URL = os.getenv(
 # Your websocket currently expects ?token=<TAPIS/JWT token>
 AUTH_TOKEN = os.getenv("EXTENSION_BOT_TOKEN")
 
-MODEL_KEY = os.getenv("MODEL_KEY", "qwen-2.5-1.5b")
+MODEL_KEY = os.getenv("MODEL_KEY", "llama-3.2-3b")
 
 # Run each question more than once if you want reliability/consistency stats.
 RUNS_PER_QUESTION = 1
@@ -957,7 +957,7 @@ async def main():
         print("Connected successfully.")
 
         for index, prompt_info in enumerate(
-            PROMPTS[:1],
+            PROMPTS,
             start=1
         ):
             for run_number in range(

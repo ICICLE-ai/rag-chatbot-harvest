@@ -10,13 +10,13 @@ from websocket_service.schemas import ModelOutput
 
 MODEL_SERVICE_URL = os.getenv("MODEL_SERVICE_URL", "http://127.0.0.1:8002")
 
-DEFAULT_MODEL = os.getenv("DEFAULT_MODEL", "qwen-2.5-1.5b")
+DEFAULT_MODEL = os.getenv("DEFAULT_MODEL", "llama-3.2-3b")
 
 MODELS = {
     "llama-3.2-1b-instruct": {
         "display_name": "Llama 3.2 1B Instruct",
         "adapter": "model-service",
-        "enabled": True,
+        "enabled": False,
     },
     "llama-3.2-3b": {
         "display_name": "Llama 3.2 3B",
@@ -26,7 +26,7 @@ MODELS = {
     "qwen-2.5-1.5b": {
         "display_name": "Qwen 2.5 1.5B Instruct",
         "adapter": "model-service",
-        "enabled": True,
+        "enabled": False,
     },
     "gemma-3-4b": {
         "display_name": "Gemma 3 4B",

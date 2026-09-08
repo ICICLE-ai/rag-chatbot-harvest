@@ -9,7 +9,7 @@ class UserCreate(BaseModel):
 
 class ChatSessionCreate(BaseModel):
     user_id: int
-    selected_model: str = "qwen-2.5-1.5b"
+    selected_model: str = "llama-3.2-3b"
     title: str = "New Chat"
 
 

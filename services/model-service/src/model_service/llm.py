@@ -17,7 +17,7 @@ MODELS = {
     "llama-3.2-1b-instruct": {
         "display_name": "Llama 3.2 1B Instruct",
         "model_id": "meta-llama/Llama-3.2-1B-Instruct",
-        "enabled": True,
+        "enabled": False,
     },
     "llama-3.2-3b": {
         "display_name": "Llama 3.2 3B",
@@ -27,7 +27,7 @@ MODELS = {
     "qwen-2.5-1.5b": {
         "display_name": "Qwen 2.5 1.5B Instruct",
         "model_id": "Qwen/Qwen2.5-1.5B-Instruct",
-        "enabled": True,
+        "enabled": False,
     },
     "gemma-3-4b": {
         "display_name": "Gemma 3 4B",
