@@ -3,11 +3,16 @@ import time
 from fastapi import APIRouter
 from pydantic import BaseModel
 
-from model_service.llm import get_model_response, get_adapter
+from model_service.llm import (
+    DEFAULT_MODEL,
+    get_adapter,
+    get_model_response,
+    public_models,
+    resolve_model_key,
+)
 from model_service.schemas import ChatMessage, ModelInput
 from model_service.token_budget import build_context
 from model_service.instrumentation import log_event, record_error, get_metrics
-
 
 router = APIRouter(tags=["generation"])
 
@@ -46,9 +51,17 @@ def metrics_lite():
     return get_metrics()
 
 
+@router.get("/models")
+def list_models():
+    return {"default_model": DEFAULT_MODEL, "models": public_models()}
+
+
 @router.post("/generate", response_model=GenerateResponse)
 async def generate(payload: GenerateRequest):
     start_time = time.perf_counter()
+
+    # Map old model keys (for example from an older frontend) to current ones.
+    payload.model_key = resolve_model_key(payload.model_key)
 
     try:
         generation_config = payload.generation_config or GenerationConfig()
@@ -60,7 +73,8 @@ async def generate(payload: GenerateRequest):
             current_message=payload.current_message,
             model_key=payload.model_key,
             system_prompt=payload.system_prompt,
-            token_budget=2000,
+            token_budget=None,
+            max_new_tokens=generation_config.max_new_tokens,
         )
 
         model_input = ModelInput(

@@ -1,19 +1,39 @@
 # services/model-service/src/model_service/token_budget.py
 
-from typing import Optional
-from transformers import AutoTokenizer
-import httpx
+import math
 import os
+from typing import Optional
+
+import httpx
 
 from model_service.schemas import ChatMessage
 from model_service.llm import MODELS
 
 API_SERVICE_URL = os.getenv("API_SERVICE_URL", "http://127.0.0.1:8000")
 
+# Defaults for older local models that have no context settings in MODELS.
+DEFAULT_CONTEXT_WINDOW = 4096
+DEFAULT_HISTORY_BUDGET = 2000
+
+# NRP models have no local tokenizer, so tokens are estimated from text length.
+# 3.5 characters per token is deliberately conservative for English.
+CHARS_PER_TOKEN = 3.5
+PER_MESSAGE_OVERHEAD = 4  # role markers and separators
+SAFETY_MARGIN = 0.10  # never plan to fill more than 90% of the window
+
 _tokenizers = {}
 
 
+def _uses_estimate(model_key: str) -> bool:
+    config = MODELS.get(model_key, {})
+    return config.get("adapter") == "openai_compatible"
+
+
 def get_tokenizer(model_key: str):
+    # Imported here so NRP-only deployments never need transformers or the
+    # Hugging Face Hub.
+    from transformers import AutoTokenizer
+
     if model_key in _tokenizers:
         return _tokenizers[model_key]
 
@@ -24,8 +44,28 @@ def get_tokenizer(model_key: str):
 
 
 def count_tokens(text: str, model_key: str) -> int:
+    if _uses_estimate(model_key):
+        return math.ceil(len(text) / CHARS_PER_TOKEN)
+
     tokenizer = get_tokenizer(model_key)
     return len(tokenizer.encode(text))
+
+
+def compute_token_budget(model_key: str, max_new_tokens: Optional[int] = None) -> int:
+    """How many INPUT tokens (system prompt + history + current message) to send.
+
+    The smaller of:
+      - the model's history_token_budget (a practical cap), and
+      - the context window minus a safety margin minus room for the reply.
+    """
+    config = MODELS.get(model_key, {})
+    window = config.get("context_window", DEFAULT_CONTEXT_WINDOW)
+    wanted = config.get("history_token_budget", DEFAULT_HISTORY_BUDGET)
+
+    reserve = max(max_new_tokens or 0, config.get("min_output_tokens", 0))
+    usable = int(window * (1 - SAFETY_MARGIN)) - reserve
+
+    return max(256, min(wanted, usable))
 
 
 async def fetch_raw_context(chat_id: int, limit: int = 50) -> Optional[dict]:
@@ -56,34 +96,67 @@ async def fetch_raw_context(chat_id: int, limit: int = 50) -> Optional[dict]:
         return None
 
 
+def _oldest_first(history: list[dict]) -> list[dict]:
+    """Return history in chronological order, whatever order the API used."""
+    if history and all(isinstance(m.get("id"), int) for m in history):
+        return sorted(history, key=lambda m: m["id"])
+    if history and all(isinstance(m.get("created_at"), str) for m in history):
+        return sorted(history, key=lambda m: m["created_at"])
+    return list(history)
+
+
 def build_messages_within_budget(
     history: list[dict],
     current_message: str,
     model_key: str,
     system_prompt: str,
-    token_budget: int = 2000,
+    token_budget: int = DEFAULT_HISTORY_BUDGET,
 ) -> list[ChatMessage]:
     system_message = ChatMessage(role="system", content=system_prompt)
     current_user_message = ChatMessage(role="user", content=current_message)
 
-    used_tokens = count_tokens(system_prompt, model_key) + count_tokens(current_message, model_key)
+    used_tokens = (
+        count_tokens(system_prompt, model_key)
+        + count_tokens(current_message, model_key)
+        + 2 * PER_MESSAGE_OVERHEAD
+    )
 
-    selected_messages = []
+    ordered = _oldest_first(history)
 
-    # Exclude the current message if it's the last one already saved
-    trimmable_history = history[:-1] if history else []
+    # The websocket-service saves the user's message before calling us, so the
+    # newest stored message is usually the current one. Drop it so it is not
+    # sent twice.
+    if (
+        ordered
+        and ordered[-1].get("role") == "user"
+        and ordered[-1].get("content") == current_message
+    ):
+        ordered = ordered[:-1]
 
-    for msg in trimmable_history:
-        msg_tokens = count_tokens(msg["content"], model_key)
-        if used_tokens + msg_tokens > token_budget:
+    # Walk from newest to oldest and keep the most recent messages that fit.
+    # Stop at the first one that does not fit so the kept history stays
+    # contiguous.
+    kept: list[ChatMessage] = []
+    for msg in reversed(ordered):
+        content = msg.get("content") or ""
+        if not content.strip():
             continue
 
-        role = "user" if msg["role"] == "user" else "assistant"
-        selected_messages.insert(0, ChatMessage(role=role, content=msg["content"]))
+        msg_tokens = count_tokens(content, model_key) + PER_MESSAGE_OVERHEAD
+        if used_tokens + msg_tokens > token_budget:
+            break
+
+        role = "user" if msg.get("role") == "user" else "assistant"
+        kept.append(ChatMessage(role=role, content=content))
         used_tokens += msg_tokens
 
-    print(f"[CONTEXT] Built {len(selected_messages)} messages within budget ({used_tokens} tokens used)")
-    return [system_message] + selected_messages + [current_user_message]
+    kept.reverse()
+
+    print(
+        f"[CONTEXT] Built {len(kept)} history messages for {model_key} "
+        f"({used_tokens} of {token_budget} tokens used)"
+    )
+    return [system_message] + kept + [current_user_message]
 
 
 async def build_context(
@@ -91,8 +164,12 @@ async def build_context(
     current_message: str,
     model_key: str,
     system_prompt: str = "You are a helpful assistant for OSU Extension Agents.",
-    token_budget: int = 2000,
+    token_budget: Optional[int] = None,
+    max_new_tokens: Optional[int] = None,
 ) -> list[ChatMessage]:
+    if token_budget is None:
+        token_budget = compute_token_budget(model_key, max_new_tokens)
+
     if chat_id is None:
         print("[CONTEXT] No chat_id, sending without history")
         return [
