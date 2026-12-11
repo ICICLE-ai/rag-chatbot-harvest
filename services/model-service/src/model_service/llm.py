@@ -1,23 +1,86 @@
+import json
+import os
 import time
-from model_service.schemas import ModelInput, ModelOutput
+
 from model_service.instrumentation import (
     elapsed_ms,
     incr,
     log_event,
     observe_latency,
 )
+from model_service.openai_adapter import OpenAICompatAdapter
 from model_service.schemas import ModelInput, ModelOutput
-import os
 from model_service.vllm_adapter import VLLMAdapter
 
+# Only used for the older local models (adapter "causal_lm").
+# NRP models ("adapter": "openai_compatible") ignore this setting.
 MODEL_BACKEND = os.getenv(
     "MODEL_BACKEND",
     "huggingface",
-
-).strip().lower() 
+).strip().lower()
 
 SERVICE_NAME = "model-service"
-MODELS = {
+
+# ---------------------------------------------------------------------------
+# NRP managed LLMs (OpenAI-compatible, https://ellm.nrp-nautilus.io/v1)
+#
+# context_window       from NRP's Available models page
+# history_token_budget how much chat history to send per request. This is a
+#                      practical cap, far below the context window, to keep
+#                      requests fast and cheap. Raise it per model if needed.
+# min_output_tokens    floor for max_tokens. Reasoning models spend tokens
+#                      thinking before they answer.
+# chat_template_kwargs / reasoning_effort
+#                      per-request thinking controls. NRP's docs do not
+#                      confirm exact names, so check output_tokens on a short
+#                      prompt to see whether they take effect.
+#
+# Only US-origin models are enabled. Other NRP models (qwen3, glm-5, kimi,
+# minimax, deepseek) can be added here later.
+# ---------------------------------------------------------------------------
+NRP_MODELS = {
+    "nrp-gemma-small": {
+        "display_name": "Gemma 4 12B (NRP)",
+        "model_id": "gemma-small",
+        "adapter": "openai_compatible",
+        "provider": "nrp",
+        "enabled": True,
+        "context_window": 262144,
+        "history_token_budget": 8000,
+        "min_output_tokens": 1024,
+        "max_output_tokens": 8192,
+        "reasoning": True,
+        "chat_template_kwargs": {"enable_thinking": False},
+    },
+    "nrp-gemma": {
+        "display_name": "Gemma 4 31B (NRP)",
+        "model_id": "gemma",
+        "adapter": "openai_compatible",
+        "provider": "nrp",
+        "enabled": True,
+        "context_window": 262144,
+        "history_token_budget": 8000,
+        "min_output_tokens": 1024,
+        "max_output_tokens": 8192,
+        "reasoning": True,
+        "chat_template_kwargs": {"enable_thinking": False},
+    },
+    "nrp-gpt-oss": {
+        "display_name": "gpt-oss 120B (NRP)",
+        "model_id": "gpt-oss",
+        "adapter": "openai_compatible",
+        "provider": "nrp",
+        "enabled": True,
+        "context_window": 131072,
+        "history_token_budget": 8000,
+        "min_output_tokens": 2048,
+        "max_output_tokens": 8192,
+        "reasoning": True,
+        "reasoning_effort": "low",
+    },
+}
+
+LOCAL_MODELS = {
     "llama-3.2-1b-instruct": {
         "display_name": "Llama 3.2 1B Instruct",
         "model_id": "meta-llama/Llama-3.2-1B-Instruct",
@@ -44,27 +107,36 @@ MODELS = {
     },
 }
 
-DEFAULT_MODEL = "qwen-2.5-1.5b"
+MODELS = {**NRP_MODELS, **LOCAL_MODELS}
+
+DEFAULT_MODEL = os.getenv("DEFAULT_MODEL", "nrp-gemma-small")
+
+# Optional JSON map of old model keys to current ones, for example
+# {"qwen-2.5-1.5b": "nrp-gemma-small"}. Lets clients that still send an old
+# key keep working without a frontend rebuild.
+MODEL_ALIASES = json.loads(os.getenv("MODEL_ALIASES", "{}"))
+
+
+def resolve_model_key(model_key: str) -> str:
+    return MODEL_ALIASES.get(model_key, model_key)
+
 
 _loaded_adapters = {}
 
-# def format_messages(messages: list[ChatMessage]) -> str:
-#     """
-#     Basic prompt formatter for now.
-#     Later, each adapter can have its own formatter.
-#     """
-#     prompt_parts = []
 
-#     for message in messages:
-#         if message.role == "system":
-#             prompt_parts.append(f"System: {message.content}")
-#         elif message.role == "user":
-#             prompt_parts.append(f"User: {message.content}")
-#         elif message.role == "assistant":
-#             prompt_parts.append(f"Assistant: {message.content}")
+def public_models() -> dict:
+    """Model list for other services (safe to expose: no keys, no URLs)."""
+    return {
+        key: {
+            "display_name": config["display_name"],
+            "provider": config.get("provider", "local"),
+            "enabled": config["enabled"],
+            "context_window": config.get("context_window"),
+            "reasoning": config.get("reasoning", False),
+        }
+        for key, config in MODELS.items()
+    }
 
-#     prompt_parts.append("Assistant:")
-#     return "\n".join(prompt_parts)
 
 def get_adapter(model_key: str):
     if model_key not in MODELS:
@@ -80,32 +152,28 @@ def get_adapter(model_key: str):
 
     adapter_type = config["adapter"]
 
-    if MODEL_BACKEND == "vllm":
-        adapter = VLLMAdapter(
-            model_key=model_key,
-            config=config,
-        )
+    if adapter_type == "openai_compatible":
+        adapter = OpenAICompatAdapter(model_key=model_key, config=config)
+
+    elif MODEL_BACKEND == "vllm":
+        adapter = VLLMAdapter(model_key=model_key, config=config)
 
     elif MODEL_BACKEND == "huggingface":
         from model_service.adapters import CausalLMAdapter
-        
+
         if adapter_type == "causal_lm":
-            adapter = CausalLMAdapter(
-                model_key=model_key,
-                config=config,
-            )
+            adapter = CausalLMAdapter(model_key=model_key, config=config)
         else:
             raise ValueError(
                 f"Adapter '{adapter_type}' is not implemented yet for {model_key}"
             )
 
     else:
-        raise ValueError(
-            f"Unsupported MODEL_BACKEND: {MODEL_BACKEND}"
-        )
+        raise ValueError(f"Unsupported MODEL_BACKEND: {MODEL_BACKEND}")
 
     _loaded_adapters[model_key] = adapter
     return adapter
+
 
 async def get_model_response(model_input: ModelInput) -> ModelOutput:
     start_time = time.perf_counter()
@@ -171,6 +239,7 @@ async def get_model_response(model_input: ModelInput) -> ModelOutput:
             )
 
         return output
+
     except TimeoutError as exc:
         latency_ms = elapsed_ms(start_time)
 
@@ -202,7 +271,7 @@ async def get_model_response(model_input: ModelInput) -> ModelOutput:
             error="Model generation timed out.",
             finish_reason="timeout",
         )
-        
+
     except Exception as e:
         latency_ms = (time.perf_counter() - start_time) * 1000
 
@@ -227,10 +296,10 @@ async def get_model_response(model_input: ModelInput) -> ModelOutput:
             model_key=model_input.model_key,
             status="error",
             error_type=type(e).__name__,
-            error=str(exc),
+            error=str(e),
             latency_ms=latency_ms,
         )
-        
+
         return ModelOutput(
             text="",
             model_key=model_input.model_key,
