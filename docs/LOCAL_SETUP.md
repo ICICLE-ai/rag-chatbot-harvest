@@ -14,7 +14,34 @@ git checkout main
 
 ## 2. Make a Tapis client
 
-Login goes through Tapis OAuth and everyone makes their own client. Log in at https://icicleai.tapis.io, get a token, and create a client with `POST https://icicleai.tapis.io/v3/oauth2/clients` (token in an `X-Tapis-Token` header). Call it something like `harvest-chatbot-local`. Then `GET` the same path and copy the client key.
+Login goes through Tapis OAuth and everyone makes their own client. Client ids are unique across the whole Tapis tenant, so put your name in yours, for example `harvest-chatbot-yourname`. An id that someone else already owns gives an "already exists" error.
+
+First log in at https://icicleai.tapis.io and get a token. Tokens expire after a while. If a call says the token has expired, get a new one. Then set it in your terminal:
+
+```bash
+export TAPIS_TOKEN=<your token>
+```
+
+Create the client. The callback URL must be exactly `http://localhost:8000/auth/callback`:
+
+```bash
+curl -X POST https://icicleai.tapis.io/v3/oauth2/clients \
+  -H "X-Tapis-Token: $TAPIS_TOKEN" -H "Content-Type: application/json" \
+  -d '{"client_id": "harvest-chatbot-yourname", "callback_url": "http://localhost:8000/auth/callback"}'
+```
+
+Then get the client key:
+
+```bash
+curl https://icicleai.tapis.io/v3/oauth2/clients/harvest-chatbot-yourname \
+  -H "X-Tapis-Token: $TAPIS_TOKEN"
+```
+
+Copy the client id and the client key into `.env` in the next step.
+
+If you change the client later, restart the stack and log in from a fresh private window. Otherwise the old browser session gives "session expired" or keeps showing "reconnecting".
+
+You do not need a tunnel such as cloudflared for local use. The login redirect happens in your own browser, so `localhost` works. You only need a public HTTPS address if someone logs in from another machine.
 
 ## 3. Write `.env`
 
@@ -23,16 +50,18 @@ In the repo root, create `.env` (it's git-ignored):
 ```
 DATABASE_PASSWORD=<anything, only used by the local database>
 APP_SECRET=<any random string>
-TAPIS_CLIENT_ID=harvest-chatbot-local
+TAPIS_CLIENT_ID=harvest-chatbot-yourname
 TAPIS_CLIENT_KEY=<client key from step 2>
 NRP_API_KEY=<key from nrp.ai/llmtoken>
 ```
 
 `openssl rand -hex 20` makes a random string on Mac and Linux. No quotes, no spaces around `=`, no trailing comma. A comma left on the end of the NRP key gave us a 403 once.
 
-## 4. Write `compose.override.yaml` (only if needed)
+## 4. Write `compose.override.yaml`
 
-Only needed if api-service exits with a connection error to the hosted database. In that case, create `compose.override.yaml` next to `compose.yaml` with a local Postgres. Don't commit this file.
+The default `compose.yaml` points api-service at a hosted database, and that database can refuse connections from your machine. When it does, api-service exits and login and chat don't work. So everyone needs this file, which adds a local Postgres.
+
+Create `compose.override.yaml` next to `compose.yaml`. Docker Compose reads it automatically. Don't commit this file.
 
 ```yaml
 services:
@@ -78,6 +107,14 @@ docker compose ps
 
 The first build takes a few minutes. After that all five containers should be Up and Postgres should say healthy. Host ports are 8081 (frontend), 8000 (api-service), 18001 (websocket-service) and 18002 (model-service).
 
+Check that api-service is Up. If it has exited, the page at port 8081 still loads, but login and chat won't work. Look at why:
+
+```bash
+docker compose logs --tail 40 api-service
+```
+
+An error about connecting to `harvestragbotdb...` means the override from step 4 is missing or has a typo. An error about a missing variable means `.env` is incomplete.
+
 ## 6. Try it
 
 Go to http://localhost:8081, log in, send a message, then send another that depends on the first ("what did I just say?"). If it answers correctly, history works.
@@ -88,7 +125,7 @@ Go to http://localhost:8081, log in, send a message, then send another that depe
 python3 model_api_test.py --chat-id 1
 ```
 
-The chat has to exist and have messages, so send a message in the browser first. If you used the override in step 4, you can see which chat ids exist with:
+The chat has to exist and have messages, so send a message in the browser first. You can see which chat ids exist with:
 
 ```bash
 docker exec harvest-postgres psql -U harvest -d harvest_db -c "select id from chat_sessions order by id;"
@@ -131,7 +168,7 @@ Only one Postgres can use port 5432, so don't run both options at once.
 
 ```bash
 export DATABASE_URL=postgresql://harvest:harvest_dev@localhost:5432/harvest_db
-export TAPIS_CLIENT_ID=harvest-chatbot-local
+export TAPIS_CLIENT_ID=harvest-chatbot-yourname
 ```
 
 model-service needs `NRP_API_KEY`, `API_SERVICE_URL` (the address api-service listens on) and, if you want it, `DEFAULT_MODEL=nrp-gemma-small`.
